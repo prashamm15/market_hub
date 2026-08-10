@@ -27,7 +27,7 @@ class SplashController extends GetxController {
       // 2) AdminApiService.init() can clear the token on transient 401 errors
       // 3) The user already authenticated with their PIN previously
       final user = LocalStorage.getUser();
-      
+
       if (user != null) {
         debugPrint('SplashController: User found in local storage (${user.email}), going to main');
         Get.offAllNamed(AppRoutes.main);

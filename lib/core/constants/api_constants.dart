@@ -108,5 +108,8 @@ class ApiConstants {
 
   // Timeouts
   static const int connectionTimeout = 60000;
-  static const int receiveTimeout = 60000;
+  // The content feeds can still be several MB until the server-side LIMIT is
+  // deployed; 60s was not enough to finish on a mobile connection, so the
+  // request timed out and the tab was left empty.
+  static const int receiveTimeout = 180000;
 }

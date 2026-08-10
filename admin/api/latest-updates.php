@@ -31,11 +31,13 @@ header('Access-Control-Allow-Origin: *');
 header('Content-Type: application/json; charset=utf-8');
 
 try {
-    // 1. Get English news
+    // 1. Get English news (bounded - only the newest rows can survive the sort/slice)
     $news = db_fetch_all(
         "SELECT id, title, description, image_path, pdf_path, supporting_link as source_link, target_plans, created_at, 'news' as content_type
          FROM news
-         WHERE is_active = 1"
+         WHERE is_active = 1
+         ORDER BY created_at DESC
+         LIMIT $limit"
     );
     foreach ($news as $item) {
         $all_updates[] = [
@@ -56,7 +58,9 @@ try {
     $hindiNews = db_fetch_all(
         "SELECT id, title, description, image_path, pdf_path, supporting_link as source_link, target_plans, created_at, 'hindi_news' as content_type
          FROM news_hindi
-         WHERE is_active = 1"
+         WHERE is_active = 1
+         ORDER BY created_at DESC
+         LIMIT $limit"
     );
     foreach ($hindiNews as $item) {
         $all_updates[] = [
@@ -77,7 +81,9 @@ try {
     $circulars = db_fetch_all(
         "SELECT id, title, description, image_path, pdf_path, target_plans, created_at, 'circular' as content_type
          FROM circulars
-         WHERE is_active = 1"
+         WHERE is_active = 1
+         ORDER BY created_at DESC
+         LIMIT $limit"
     );
     foreach ($circulars as $item) {
         $all_updates[] = [
@@ -95,10 +101,16 @@ try {
     }
 
     // 4. Get home updates
+    // NOTE: the home_updates table has NO target_plans column - selecting it
+    // threw "Unknown column 'target_plans' in 'SELECT'" and broke this whole
+    // endpoint (HTTP 400), which forced the app to fall back to downloading
+    // the full unbounded news/hindi/circular feeds.
     $homeUpdates = db_fetch_all(
-        "SELECT id, title, description, image_path, pdf_path, target_plans, created_at, 'home_update' as content_type
+        "SELECT id, title, description, image_path, pdf_path, created_at, 'home_update' as content_type
          FROM home_updates
-         WHERE is_active = 1"
+         WHERE is_active = 1
+         ORDER BY created_at DESC
+         LIMIT $limit"
     );
     foreach ($homeUpdates as $item) {
         $all_updates[] = [
@@ -110,7 +122,7 @@ try {
             'sourceLink' => null,
             'contentType' => 'home_update',
             'category' => 'Update',
-            'targetPlans' => json_decode($item['target_plans'] ?? '["all"]', true),
+            'targetPlans' => ['all'], // home_updates has no target_plans column
             'createdAt' => date('Y-m-d H:i:s', strtotime($item['created_at']))
         ];
     }

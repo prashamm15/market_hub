@@ -17,13 +17,19 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
 // Public endpoint - no auth required
 
+// Limit result set so the app doesn't download thousands of rows (default 50, max 200)
+$limit = isset($_GET['limit']) ? intval($_GET['limit']) : 50;
+if ($limit <= 0) { $limit = 50; }
+$limit = min($limit, 200);
+
 try {
     // Get active news
     $all_news = db_fetch_all(
         "SELECT id, title, description, image_path, pdf_path, supporting_link, target_plans, created_at
          FROM news
          WHERE is_active = 1
-         ORDER BY created_at DESC"
+         ORDER BY created_at DESC
+         LIMIT $limit"
     );
 
     // Build full URLs - Get the protocol and host

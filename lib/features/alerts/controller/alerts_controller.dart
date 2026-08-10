@@ -5,6 +5,7 @@ import '../../../core/services/google_sheets_service.dart';
 import '../../../core/services/news_api_service.dart';
 import '../../../core/services/rss_news_service.dart';
 import '../../../core/services/admin_api_service.dart';
+import '../../../core/storage/local_storage.dart';
 import '../../../data/models/content/news_model.dart';
 import '../../../app/routes/app_routes.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -47,10 +48,9 @@ class AlertsController extends GetxController with WidgetsBindingObserver {
   RssNewsService? _rssNewsService;
   AdminApiService? _adminApiService;
 
-  // Track previous counts for detecting new content
-  int _previousNewsCount = 0;
-  int _previousHindiNewsCount = 0;
-  int _previousCircularsCount = 0;
+  // Tabs currently being fetched — prevents overlapping requests for the same
+  // tab (initial load + auto-refresh + app-resume) from stacking up.
+  final Set<int> _fetchingTabs = <int>{};
 
   @override
   void onInit() {
@@ -60,7 +60,8 @@ class AlertsController extends GetxController with WidgetsBindingObserver {
     _initServices();
     _subscribeToSheetUpdates();
     _handleArguments();
-    // Fetch initial data
+    // Show cached content first so the tabs are never blank, then refresh.
+    _loadFromCache();
     _fetchAllNews();
     _startAutoRefresh();
   }
@@ -94,7 +95,7 @@ class AlertsController extends GetxController with WidgetsBindingObserver {
     // Initialize Live News Controller
     liveFeedWebController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0x00000000))
+      ..setBackgroundColor(Colors.white)
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (int progress) {
@@ -113,7 +114,7 @@ class AlertsController extends GetxController with WidgetsBindingObserver {
     // Initialize Calendar Controller
     calendarWebController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0x00000000))
+      ..setBackgroundColor(Colors.white)
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (int progress) {},
@@ -154,145 +155,181 @@ class AlertsController extends GetxController with WidgetsBindingObserver {
     // Keep method for potential future use with other sheet updates
   }
   
-  /// Fetch news from Admin API (primary source)
-  Future<void> _fetchAllNews() async {
-    isLoading.value = true;
+  /// Cache keys for the three Admin API content tabs.
+  static const String _kCacheNews = 'alerts_cache_news';
+  static const String _kCacheHindi = 'alerts_cache_hindi';
+  static const String _kCacheCirculars = 'alerts_cache_circulars';
 
-    // Primary: Use Admin API for all content
-    if (_adminApiService != null) {
-      await _fetchFromAdminApi();
-    } else {
-      // Fallback to RSS/NewsApi if AdminApiService not available
-      await _fetchFromFallbackSources();
+  static String _cacheKeyForTab(int tab) {
+    switch (tab) {
+      case 1:
+        return _kCacheHindi;
+      case 2:
+        return _kCacheCirculars;
+      default:
+        return _kCacheNews;
     }
-
-    hasMoreItems.value = false; // All data loaded at once
-    isLoading.value = false;
   }
 
-  /// Fetch all content from Admin API
-  Future<void> _fetchFromAdminApi({bool silent = false}) async {
-    int newNewsCount = 0;
-    int newHindiCount = 0;
-    int newCircularsCount = 0;
+  static String _typeForTab(int tab) {
+    switch (tab) {
+      case 1:
+        return 'hindi_news';
+      case 2:
+        return 'circular';
+      default:
+        return 'news';
+    }
+  }
 
-    // 1. Fetch English news
-    try {
-      final englishNewsData = await _adminApiService!.getNews();
-      final newsList = englishNewsData.map((json) {
-        final newsItem = NewsModel.fromJson(json);
-        return NewsModel(
-          id: newsItem.id,
-          title: newsItem.title,
-          description: newsItem.description,
-          imageUrl: newsItem.imageUrl,
-          pdfUrl: newsItem.pdfUrl,
-          sourceLink: newsItem.sourceLink,
-          newsType: 'news',
-          targetPlanIds: newsItem.targetPlanIds,
-          publishedAt: newsItem.publishedAt,
-          createdAt: newsItem.createdAt,
-        );
-      }).toList();
+  RxList<NewsModel> _listForTab(int tab) {
+    switch (tab) {
+      case 1:
+        return hindiNews;
+      case 2:
+        return circulars;
+      default:
+        return news;
+    }
+  }
 
-      newNewsCount = _previousNewsCount > 0 && newsList.length > _previousNewsCount
-          ? newsList.length - _previousNewsCount
-          : 0;
+  /// Convert raw API/cache maps into NewsModel items tagged with their type.
+  List<NewsModel> _mapContent(Iterable<dynamic> raw, String type) {
+    final result = <NewsModel>[];
+    for (final entry in raw) {
+      try {
+        final json = Map<String, dynamic>.from(entry as Map);
+        final item = NewsModel.fromJson(json);
+        result.add(NewsModel(
+          id: item.id,
+          title: item.title,
+          description: item.description,
+          imageUrl: item.imageUrl,
+          pdfUrl: item.pdfUrl,
+          sourceLink: item.sourceLink,
+          newsType: type,
+          targetPlanIds: item.targetPlanIds,
+          publishedAt: item.publishedAt,
+          createdAt: item.createdAt,
+        ));
+      } catch (e) {
+        debugPrint('Skipping malformed content item: $e');
+      }
+    }
+    return result;
+  }
 
-      news.assignAll(newsList);
-      _previousNewsCount = newsList.length;
-      debugPrint('Loaded ${newsList.length} English news from Admin API');
-    } catch (e) {
-      debugPrint('Error fetching English news: $e');
+  /// Show previously cached content immediately so the tabs are never empty
+  /// while the (large) network request is still in flight — or when it fails.
+  void _loadFromCache() {
+    for (final tab in [0, 1, 2]) {
+      try {
+        final cached = LocalStorage.getCachedData(_cacheKeyForTab(tab));
+        if (cached is List && cached.isNotEmpty) {
+          _listForTab(tab).assignAll(_mapContent(cached, _typeForTab(tab)));
+        }
+      } catch (e) {
+        debugPrint('Failed to read cache for tab $tab: $e');
+      }
     }
 
-    // 2. Fetch Hindi news
-    try {
-      final hindiNewsData = await _adminApiService!.getHindiNews();
-      final hindiNewsList = hindiNewsData.map((json) {
-        final newsItem = NewsModel.fromJson(json);
-        return NewsModel(
-          id: newsItem.id,
-          title: newsItem.title,
-          description: newsItem.description,
-          imageUrl: newsItem.imageUrl,
-          pdfUrl: newsItem.pdfUrl,
-          sourceLink: newsItem.sourceLink,
-          newsType: 'hindi_news',
-          targetPlanIds: newsItem.targetPlanIds,
-          publishedAt: newsItem.publishedAt,
-          createdAt: newsItem.createdAt,
-        );
-      }).toList();
-
-      newHindiCount = _previousHindiNewsCount > 0 && hindiNewsList.length > _previousHindiNewsCount
-          ? hindiNewsList.length - _previousHindiNewsCount
-          : 0;
-
-      hindiNews.assignAll(hindiNewsList);
-      _previousHindiNewsCount = hindiNewsList.length;
-      debugPrint('Loaded ${hindiNewsList.length} Hindi news from Admin API');
-    } catch (e) {
-      debugPrint('Error fetching Hindi news: $e');
-    }
-
-    // 3. Fetch circulars
-    try {
-      final circularsData = await _adminApiService!.getCirculars();
-      final circularsList = circularsData.map((json) {
-        final newsItem = NewsModel.fromJson(json);
-        return NewsModel(
-          id: newsItem.id,
-          title: newsItem.title,
-          description: newsItem.description,
-          imageUrl: newsItem.imageUrl,
-          pdfUrl: newsItem.pdfUrl,
-          newsType: 'circular',
-          targetPlanIds: newsItem.targetPlanIds,
-          publishedAt: newsItem.publishedAt,
-          createdAt: newsItem.createdAt,
-        );
-      }).toList();
-
-      newCircularsCount = _previousCircularsCount > 0 && circularsList.length > _previousCircularsCount
-          ? circularsList.length - _previousCircularsCount
-          : 0;
-
-      circulars.assignAll(circularsList);
-      _previousCircularsCount = circularsList.length;
-      debugPrint('Loaded ${circularsList.length} circulars from Admin API');
-    } catch (e) {
-      debugPrint('Error fetching circulars: $e');
-    }
-
-    // Fallback if Admin API returns nothing for BOTH news and hindiNews
-    if (news.isEmpty && hindiNews.isEmpty) {
-      debugPrint('No news or Hindi news found in Admin API, trying fallback sources...');
-      await _fetchFromFallbackSources();
-    }
-
-    // Show toast if new content is available (not on initial load or silent refresh)
-    final totalNewItems = newNewsCount + newHindiCount + newCircularsCount;
-    if (totalNewItems > 0 && !silent) {
-      final categories = <String>[];
-      if (newNewsCount > 0) categories.add('$newNewsCount News');
-      if (newHindiCount > 0) categories.add('$newHindiCount Hindi');
-      if (newCircularsCount > 0) categories.add('$newCircularsCount Circular');
-
-      Get.snackbar(
-        'New Content Available',
-        categories.join(', '),
-        snackPosition: SnackPosition.TOP,
-        duration: const Duration(seconds: 3),
-        backgroundColor: Get.theme.colorScheme.primary,
-        colorText: Get.theme.colorScheme.onPrimary,
+    if (news.isNotEmpty || hindiNews.isNotEmpty || circulars.isNotEmpty) {
+      isLoading.value = false;
+      debugPrint(
+        'Loaded from cache: ${news.length} news, ${hindiNews.length} hindi, ${circulars.length} circulars',
       );
     }
   }
 
+  /// Fetch news from Admin API (primary source)
+  Future<void> _fetchAllNews() async {
+    if (_adminApiService != null) {
+      // Only load the tab the user is actually looking at. Fetching all three
+      // meant downloading the entire news + hindi + circular feeds at once.
+      await _fetchTab(selectedTabIndex.value);
+    } else {
+      isLoading.value = true;
+      await _fetchFromFallbackSources();
+      isLoading.value = false;
+    }
+
+    hasMoreItems.value = false;
+  }
+
+  /// Fetch a single tab's content from the Admin API, then cache it.
+  Future<void> _fetchTab(int tab, {bool silent = true}) async {
+    if (_adminApiService == null) return;
+    if (tab < 0 || tab > 2) return; // tab 3 (Calendar) is a WebView
+    if (_fetchingTabs.contains(tab)) return;
+
+    _fetchingTabs.add(tab);
+    final target = _listForTab(tab);
+
+    // Only show the loading state when we have nothing to display yet.
+    if (target.isEmpty) isLoading.value = true;
+
+    try {
+      List<Map<String, dynamic>> raw;
+      switch (tab) {
+        case 1:
+          raw = await _adminApiService!.getHindiNews();
+          break;
+        case 2:
+          raw = await _adminApiService!.getCirculars();
+          break;
+        default:
+          raw = await _adminApiService!.getNews();
+      }
+
+      if (raw.isNotEmpty) {
+        // Cap to the 50 newest (server returns newest-first) so a server that
+        // still sends the full unbounded set can't stall the UI.
+        final trimmed = raw.take(50).toList();
+        final mapped = _mapContent(trimmed, _typeForTab(tab));
+
+        final previous = target.length;
+        target.assignAll(mapped);
+        await LocalStorage.cacheData(_cacheKeyForTab(tab), trimmed);
+
+        debugPrint('Loaded ${mapped.length} items for tab $tab from Admin API');
+        _notifyIfNewContent(tab, mapped.length, previous, silent);
+      } else if (tab == 0 && news.isEmpty && hindiNews.isEmpty) {
+        // Nothing from the Admin API and nothing cached — try RSS/NewsApi.
+        debugPrint('Admin API returned no news, trying fallback sources...');
+        await _fetchFromFallbackSources();
+      }
+    } catch (e) {
+      // Network/timeout failure: keep whatever cached content is on screen.
+      debugPrint('Error fetching tab $tab: $e');
+    } finally {
+      _fetchingTabs.remove(tab);
+      isLoading.value = false;
+    }
+  }
+
+  void _notifyIfNewContent(int tab, int current, int previous, bool silent) {
+    if (silent || previous <= 0 || current <= previous) return;
+
+    const labels = ['News', 'Hindi', 'Circular'];
+    Get.snackbar(
+      'New Content Available',
+      '${current - previous} ${labels[tab]}',
+      snackPosition: SnackPosition.TOP,
+      duration: const Duration(seconds: 3),
+      backgroundColor: Get.theme.colorScheme.primary,
+      colorText: Get.theme.colorScheme.onPrimary,
+    );
+  }
+
+  /// Refresh the currently visible tab from the Admin API.
+  Future<void> _fetchFromAdminApi({bool silent = false}) async {
+    await _fetchTab(selectedTabIndex.value, silent: silent);
+  }
+
   void _startAutoRefresh() {
-    // Auto-refresh every 30 seconds
-    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+    // Refresh only the visible tab, and infrequently. The old 30s cycle
+    // re-downloaded every feed and kept the UI thrashing on slow connections.
+    _autoRefreshTimer = Timer.periodic(const Duration(minutes: 5), (timer) {
       debugPrint('Auto-refreshing alerts content...');
       if (_adminApiService != null) {
         _fetchFromAdminApi(silent: false); // Show toast if new content
@@ -376,7 +413,8 @@ class AlertsController extends GetxController with WidgetsBindingObserver {
 
   void changeTab(int index) {
     selectedTabIndex.value = index;
-    // Reset pagination/new flags if needed
+    // Load this tab's content on demand (each feed is fetched separately).
+    _fetchTab(index);
   }
   
   void loadMoreItems() async {

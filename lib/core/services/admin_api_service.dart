@@ -20,17 +20,21 @@ class AdminApiService extends GetxService {
   final RxBool isLoggedIn = false.obs;
 
   Future<AdminApiService> init() async {
-    _dio = Dio(BaseOptions(
-      baseUrl: ApiConstants.adminBaseUrl,
-      connectTimeout:
-          const Duration(milliseconds: ApiConstants.connectionTimeout),
-      receiveTimeout:
-          const Duration(milliseconds: ApiConstants.receiveTimeout),
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-    ));
+    _dio = Dio(
+      BaseOptions(
+        baseUrl: ApiConstants.adminBaseUrl,
+        connectTimeout: const Duration(
+          milliseconds: ApiConstants.connectionTimeout,
+        ),
+        receiveTimeout: const Duration(
+          milliseconds: ApiConstants.receiveTimeout,
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      ),
+    );
 
     // Check if we have a saved token
     final token = await LocalStorage.getAuthToken();
@@ -49,7 +53,7 @@ class AdminApiService extends GetxService {
       if (response.data['success'] == true) {
         currentUser.value = response.data['user'];
         isLoggedIn.value = true;
-        
+
         // Save to local storage
         try {
           final userModel = UserModel.fromJson(response.data['user']);
@@ -60,19 +64,23 @@ class AdminApiService extends GetxService {
       }
     } on DioException catch (e) {
       debugPrint('Failed to load profile: ${e.message}');
-      
+
       // ONLY logout if it's a 401 (Unauthorized) or 403 (Forbidden)
       // This ensures that network errors don't blow away the session
       if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
-        debugPrint('CRITICAL AUTH ERROR (HTTP ${e.response?.statusCode}): Token invalid or expired. Clearing token only.');
+        debugPrint(
+          'CRITICAL AUTH ERROR (HTTP ${e.response?.statusCode}): Token invalid or expired. Clearing token only.',
+        );
         // Only clear the token, NOT the user data. The user should be able to
         // re-authenticate via PIN without being forced to re-register.
         await LocalStorage.deleteAuthToken();
         _dio.options.headers.remove('Authorization');
         isLoggedIn.value = false;
       } else {
-        debugPrint('TRANSIENT NETWORK/SERVER ERROR (HTTP ${e.response?.statusCode}): Keeping existing session.');
-        
+        debugPrint(
+          'TRANSIENT NETWORK/SERVER ERROR (HTTP ${e.response?.statusCode}): Keeping existing session.',
+        );
+
         // Ensure we still have a user object in memory even if API fails
         if (currentUser.value == null) {
           final savedUser = LocalStorage.getUser();
@@ -104,23 +112,26 @@ class AdminApiService extends GetxService {
     String? whatsapp,
   }) async {
     try {
-      final response = await _dio.post(ApiConstants.adminUpdateProfile, data: {
-        'full_name': fullName,
-        'email': email,
-        'phone': phone,
-        if (whatsapp != null) 'whatsapp': whatsapp,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminUpdateProfile,
+        data: {
+          'full_name': fullName,
+          'email': email,
+          'phone': phone,
+          if (whatsapp != null) 'whatsapp': whatsapp,
+        },
+      );
 
       // Handle response - might be String or Map
-      final data = response.data is String 
-          ? jsonDecode(response.data) 
+      final data = response.data is String
+          ? jsonDecode(response.data)
           : response.data;
-          
+
       if (data['success'] == true) {
         // Update local user state
         currentUser.value = data['user'];
       }
-      
+
       return data;
     } on DioException catch (e) {
       return _handleError(e);
@@ -146,7 +157,7 @@ class AdminApiService extends GetxService {
       debugPrint('whatsapp: $whatsapp');
       debugPrint('planId: $planId');
       debugPrint('visitingCardPath: $visitingCardPath');
-      
+
       // Get FCM token
       String? deviceToken;
       try {
@@ -155,23 +166,24 @@ class AdminApiService extends GetxService {
       } catch (e) {
         debugPrint('Failed to get FCM token: $e');
       }
-      
+
       final Map<String, dynamic> formFields = {
         'full_name': fullName,
-        if (companyName != null && companyName.isNotEmpty) 'company_name': companyName,
+        if (companyName != null && companyName.isNotEmpty)
+          'company_name': companyName,
         'email': email,
-        'phone': phone,
+        if (phone.trim().isNotEmpty) 'phone': phone.trim(),
         'pin': pin,
         if (deviceToken != null) 'fcm_token': deviceToken,
       };
-      
+
       if (whatsapp != null && whatsapp.isNotEmpty) {
         formFields['whatsapp'] = whatsapp;
       }
       if (planId != null) {
         formFields['plan_id'] = planId;
       }
-      
+
       // Add visiting card file if exists
       if (visitingCardPath != null && visitingCardPath.isNotEmpty) {
         final file = File(visitingCardPath);
@@ -182,25 +194,29 @@ class AdminApiService extends GetxService {
             filename: visitingCardPath.split('/').last,
           );
         } else {
-          debugPrint('WARNING: Visiting card file does not exist: $visitingCardPath');
+          debugPrint(
+            'WARNING: Visiting card file does not exist: $visitingCardPath',
+          );
         }
       }
-      
+
       FormData formData = FormData.fromMap(formFields);
       debugPrint('FormData fields: ${formData.fields}');
       debugPrint('FormData files: ${formData.files.length}');
-      debugPrint('Sending to: ${ApiConstants.adminBaseUrl}${ApiConstants.adminRegister}');
+      debugPrint(
+        'Sending to: ${ApiConstants.adminBaseUrl}${ApiConstants.adminRegister}',
+      );
 
       final response = await _dio.post(
         ApiConstants.adminRegister,
         data: formData,
         options: Options(contentType: 'multipart/form-data'),
       );
-      
+
       debugPrint('Response status: ${response.statusCode}');
       debugPrint('Response data: ${response.data}');
       debugPrint('Response data type: ${response.data.runtimeType}');
-      
+
       // Handle response - might be String or Map depending on server config
       if (response.data is String) {
         return jsonDecode(response.data) as Map<String, dynamic>;
@@ -213,7 +229,10 @@ class AdminApiService extends GetxService {
     } catch (e, stackTrace) {
       debugPrint('Registration Exception: $e');
       debugPrint('Stack trace: $stackTrace');
-      return {'success': false, 'error': 'Registration failed: ${e.toString()}'};
+      return {
+        'success': false,
+        'error': 'Registration failed: ${e.toString()}',
+      };
     }
   }
 
@@ -223,10 +242,10 @@ class AdminApiService extends GetxService {
     required String otp,
   }) async {
     try {
-      final response = await _dio.post(ApiConstants.adminVerifyEmail, data: {
-        'user_id': userId,
-        'otp': otp,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminVerifyEmail,
+        data: {'user_id': userId, 'otp': otp},
+      );
       // Handle response - might be String or Map depending on server config
       if (response.data is String) {
         return jsonDecode(response.data) as Map<String, dynamic>;
@@ -243,10 +262,10 @@ class AdminApiService extends GetxService {
     required String pin,
   }) async {
     try {
-      final response = await _dio.post(ApiConstants.adminSetPin, data: {
-        'user_id': userId,
-        'pin': pin,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminSetPin,
+        data: {'user_id': userId, 'pin': pin},
+      );
       // Handle response
       if (response.data is String) {
         return jsonDecode(response.data) as Map<String, dynamic>;
@@ -269,12 +288,16 @@ class AdminApiService extends GetxService {
         deviceToken = FirebaseMessagingService.to.fcmToken;
       } catch (_) {}
 
-      final response = await _dio.post(ApiConstants.adminLogin, data: {
-        'email': email,
-        'pin': pin,
-        if (deviceToken != null) 'device_token': deviceToken,
-        if (deviceToken != null) 'fcm_token': deviceToken, // Send as fcm_token too
-      });
+      final response = await _dio.post(
+        ApiConstants.adminLogin,
+        data: {
+          'email': email,
+          'pin': pin,
+          if (deviceToken != null) 'device_token': deviceToken,
+          if (deviceToken != null)
+            'fcm_token': deviceToken, // Send as fcm_token too
+        },
+      );
 
       // Handle response logic
       Map<String, dynamic> responseData;
@@ -290,7 +313,7 @@ class AdminApiService extends GetxService {
         _dio.options.headers['Authorization'] = 'Bearer $authToken';
         currentUser.value = responseData['user'];
         isLoggedIn.value = true;
-        
+
         // Save to local storage
         try {
           final userModel = UserModel.fromJson(responseData['user']);
@@ -313,10 +336,7 @@ class AdminApiService extends GetxService {
   }
 
   /// Check account approval status
-  Future<Map<String, dynamic>> checkStatus({
-    int? userId,
-    String? email,
-  }) async {
+  Future<Map<String, dynamic>> checkStatus({int? userId, String? email}) async {
     try {
       final response = await _dio.get(
         ApiConstants.adminCheckStatus,
@@ -344,13 +364,12 @@ class AdminApiService extends GetxService {
   }
 
   /// Request PIN reset via email
-  Future<Map<String, dynamic>> forgotPin({
-    required String email,
-  }) async {
+  Future<Map<String, dynamic>> forgotPin({required String email}) async {
     try {
-      final response = await _dio.post(ApiConstants.adminForgotPin, data: {
-        'email': email,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminForgotPin,
+        data: {'email': email},
+      );
       // Handle response
       if (response.data is String) {
         return jsonDecode(response.data) as Map<String, dynamic>;
@@ -367,10 +386,10 @@ class AdminApiService extends GetxService {
     required String otp,
   }) async {
     try {
-      final response = await _dio.post(ApiConstants.adminVerifyResetOtp, data: {
-        'email': email,
-        'otp': otp,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminVerifyResetOtp,
+        data: {'email': email, 'otp': otp},
+      );
       // Handle response
       if (response.data is String) {
         return jsonDecode(response.data) as Map<String, dynamic>;
@@ -387,10 +406,10 @@ class AdminApiService extends GetxService {
     required String newPin,
   }) async {
     try {
-      final response = await _dio.post(ApiConstants.adminResetPin, data: {
-        'reset_token': resetToken,
-        'new_pin': newPin,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminResetPin,
+        data: {'reset_token': resetToken, 'new_pin': newPin},
+      );
       // Handle response
       if (response.data is String) {
         return jsonDecode(response.data) as Map<String, dynamic>;
@@ -407,11 +426,11 @@ class AdminApiService extends GetxService {
   Future<List<Map<String, dynamic>>> getPlans() async {
     try {
       final response = await _dio.get(ApiConstants.adminPlans);
-      
-      final data = response.data is String 
-          ? jsonDecode(response.data) 
+
+      final data = response.data is String
+          ? jsonDecode(response.data)
           : response.data;
-          
+
       if (data['success'] == true) {
         return List<Map<String, dynamic>>.from(data['plans'] ?? []);
       }
@@ -428,9 +447,9 @@ class AdminApiService extends GetxService {
   Future<List<Map<String, dynamic>>> getHomeUpdates() async {
     try {
       final response = await _dio.get(ApiConstants.adminHomeUpdates);
-      
-      final data = response.data is String 
-          ? jsonDecode(response.data) 
+
+      final data = response.data is String
+          ? jsonDecode(response.data)
           : response.data;
 
       if (data['success'] == true) {
@@ -444,12 +463,15 @@ class AdminApiService extends GetxService {
   }
 
   /// Get news (English)
-  Future<List<Map<String, dynamic>>> getNews() async {
+  Future<List<Map<String, dynamic>>> getNews({int limit = 50}) async {
     try {
-      final response = await _dio.get(ApiConstants.adminNews);
-      
-      final data = response.data is String 
-          ? jsonDecode(response.data) 
+      final response = await _dio.get(
+        ApiConstants.adminNews,
+        queryParameters: {'limit': limit},
+      );
+
+      final data = response.data is String
+          ? jsonDecode(response.data)
           : response.data;
 
       if (data['success'] == true) {
@@ -463,12 +485,15 @@ class AdminApiService extends GetxService {
   }
 
   /// Get news (Hindi)
-  Future<List<Map<String, dynamic>>> getHindiNews() async {
+  Future<List<Map<String, dynamic>>> getHindiNews({int limit = 50}) async {
     try {
-      final response = await _dio.get(ApiConstants.adminHindiNews);
-      
-      final data = response.data is String 
-          ? jsonDecode(response.data) 
+      final response = await _dio.get(
+        ApiConstants.adminHindiNews,
+        queryParameters: {'limit': limit},
+      );
+
+      final data = response.data is String
+          ? jsonDecode(response.data)
           : response.data;
 
       if (data['success'] == true) {
@@ -482,17 +507,19 @@ class AdminApiService extends GetxService {
   }
 
   /// Get circulars
-  Future<List<Map<String, dynamic>>> getCirculars() async {
+  Future<List<Map<String, dynamic>>> getCirculars({int limit = 50}) async {
     try {
-      final response = await _dio.get(ApiConstants.adminCirculars);
-      
-      final data = response.data is String 
-          ? jsonDecode(response.data) 
+      final response = await _dio.get(
+        ApiConstants.adminCirculars,
+        queryParameters: {'limit': limit},
+      );
+
+      final data = response.data is String
+          ? jsonDecode(response.data)
           : response.data;
 
       if (data['success'] == true) {
-        return List<Map<String, dynamic>>.from(
-            data['circulars'] ?? []);
+        return List<Map<String, dynamic>>.from(data['circulars'] ?? []);
       }
       return [];
     } catch (e) {
@@ -509,21 +536,27 @@ class AdminApiService extends GetxService {
         ApiConstants.adminLatestUpdates,
         queryParameters: {'limit': limit},
       );
-      
-      final data = response.data is String 
-          ? jsonDecode(response.data) 
+
+      final data = response.data is String
+          ? jsonDecode(response.data)
           : response.data;
 
-      if (data['success'] == true && data['updates'] != null && (data['updates'] as List).isNotEmpty) {
+      if (data['success'] == true &&
+          data['updates'] != null &&
+          (data['updates'] as List).isNotEmpty) {
         debugPrint('Successfully fetched latest updates from primary endpoint');
         return List<Map<String, dynamic>>.from(data['updates'] ?? []);
       }
-      
-      debugPrint('Primary endpoint returned empty or failed, trying fallback...');
+
+      debugPrint(
+        'Primary endpoint returned empty or failed, trying fallback...',
+      );
       throw Exception('Primary endpoint empty');
     } catch (e) {
-      debugPrint('Primary latest-updates endpoint failed: $e. Using fallback aggregation.');
-      
+      debugPrint(
+        'Primary latest-updates endpoint failed: $e. Using fallback aggregation.',
+      );
+
       // Fallback: Fetch from individual endpoints and aggregate
       try {
         final results = await Future.wait([
@@ -532,43 +565,51 @@ class AdminApiService extends GetxService {
           getCirculars(),
           getHomeUpdates(),
         ]);
-        
+
         final news = results[0];
         final hindiNews = results[1];
         final circulars = results[2];
         final homeUpdates = results[3];
-        
+
         final List<Map<String, dynamic>> aggregated = [];
-        
+
         // Helper to add content type and normalize
-        void addItems(List<Map<String, dynamic>> items, String type, String prefix) {
+        void addItems(
+          List<Map<String, dynamic>> items,
+          String type,
+          String prefix,
+        ) {
           for (var item in items) {
             aggregated.add({
               ...item,
-              'id': item['id'], // Use raw numeric ID; contentType provides type uniqueness
+              'id':
+                  item['id'], // Use raw numeric ID; contentType provides type uniqueness
               'contentType': type, // Required by NotificationsController
-              'createdAt': item['createdAt'] ?? DateTime.now().toIso8601String(),
+              'createdAt':
+                  item['createdAt'] ?? DateTime.now().toIso8601String(),
             });
           }
         }
-        
+
         addItems(news, 'news', 'news');
         addItems(hindiNews, 'hindi_news', 'hindi');
         addItems(circulars, 'circular', 'circular');
         addItems(homeUpdates, 'home_update', 'update');
-        
+
         // Sort by date descending
         aggregated.sort((a, b) {
-          final dateA = DateTime.tryParse(a['createdAt'] ?? '') ?? DateTime.now();
-          final dateB = DateTime.tryParse(b['createdAt'] ?? '') ?? DateTime.now();
+          final dateA =
+              DateTime.tryParse(a['createdAt'] ?? '') ?? DateTime.now();
+          final dateB =
+              DateTime.tryParse(b['createdAt'] ?? '') ?? DateTime.now();
           return dateB.compareTo(dateA);
         });
-        
+
         // Limit results
         if (aggregated.length > limit) {
           return aggregated.sublist(0, limit);
         }
-        
+
         return aggregated;
       } catch (fallbackError) {
         debugPrint('Fallback aggregation failed: $fallbackError');
@@ -583,9 +624,9 @@ class AdminApiService extends GetxService {
   Future<Map<String, dynamic>> getSettings() async {
     try {
       final response = await _dio.get(ApiConstants.adminSettings);
-      
-      final data = response.data is String 
-          ? jsonDecode(response.data) 
+
+      final data = response.data is String
+          ? jsonDecode(response.data)
           : response.data;
 
       if (data['success'] == true) {
@@ -604,10 +645,10 @@ class AdminApiService extends GetxService {
     int? rating,
   }) async {
     try {
-      final response = await _dio.post(ApiConstants.adminFeedback, data: {
-        'message': message,
-        if (rating != null) 'rating': rating,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminFeedback,
+        data: {'message': message, if (rating != null) 'rating': rating},
+      );
       return response.data;
     } on DioException catch (e) {
       return _handleError(e);
@@ -643,12 +684,15 @@ class AdminApiService extends GetxService {
     required String conditionType,
   }) async {
     try {
-      final response = await _dio.post(ApiConstants.adminAddPriceAlert, data: {
-        'metal': metal,
-        'location': location,
-        'target_price': targetPrice,
-        'condition_type': conditionType,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminAddPriceAlert,
+        data: {
+          'metal': metal,
+          'location': location,
+          'target_price': targetPrice,
+          'condition_type': conditionType,
+        },
+      );
 
       final data = response.data is String
           ? jsonDecode(response.data)
@@ -663,9 +707,10 @@ class AdminApiService extends GetxService {
   /// Delete a price alert
   Future<Map<String, dynamic>> deletePriceAlert(int alertId) async {
     try {
-      final response = await _dio.post(ApiConstants.adminDeletePriceAlert, data: {
-        'alert_id': alertId,
-      });
+      final response = await _dio.post(
+        ApiConstants.adminDeletePriceAlert,
+        data: {'alert_id': alertId},
+      );
 
       final data = response.data is String
           ? jsonDecode(response.data)
@@ -680,7 +725,10 @@ class AdminApiService extends GetxService {
   // ==================== NOTIFICATIONS ====================
 
   /// Get stored notifications (price alerts, etc.) from server
-  Future<List<Map<String, dynamic>>> getNotifications({int limit = 100, String? type}) async {
+  Future<List<Map<String, dynamic>>> getNotifications({
+    int limit = 100,
+    String? type,
+  }) async {
     try {
       final queryParams = <String, dynamic>{'limit': limit};
       if (type != null) queryParams['type'] = type;
@@ -705,7 +753,10 @@ class AdminApiService extends GetxService {
   }
 
   /// Get historical prices for a metal from WestMetall scraper
-  Future<List<Map<String, dynamic>>> getHistoricalPrices({String? metal, String? field}) async {
+  Future<List<Map<String, dynamic>>> getHistoricalPrices({
+    String? metal,
+    String? field,
+  }) async {
     try {
       final response = await _dio.get(
         ApiConstants.adminHistoricalPrices,
