@@ -1207,6 +1207,21 @@ class GoogleSheetsService extends GetxService {
     return null;
   }
 
+  /// Maps a metal name from the Cash/3M settlement block (e.g. "Al. Alloy",
+  /// "Copper") to the short LME symbol used by lmeC3MData / the fixed metals
+  /// list. Returns null for names we don't track (e.g. "Nasaac", "Cobalt").
+  String? _c3mSymbolForMetalName(String name) {
+    final lower = name.toLowerCase().replaceAll('.', '').trim();
+    if (lower.contains('alloy')) return 'AA'; // "Al. Alloy" / "Aluminium Alloy"
+    if (lower == 'copper') return 'CU';
+    if (lower == 'aluminium' || lower == 'aluminum') return 'AL';
+    if (lower == 'zinc') return 'ZN';
+    if (lower == 'nickel') return 'NI';
+    if (lower == 'lead') return 'PB';
+    if (lower == 'tin') return 'SN';
+    return null;
+  }
+
   /// Parse BME rates (Bullion - Gold/Silver) from OTHER_RATE sheet
   void _parseBmeRates() {
     final sheet = _sheetsCache['OTHER_RATE'];
@@ -1860,15 +1875,28 @@ class GoogleSheetsService extends GetxService {
         warehouseDate.value = foundDate;
       }
       
-      // Look for C3M data across ALL rows first (Column AA = index 26, Column AF = index 31)
-      // Sheet structure: AA=Symbol, AB=Bid, AC=Ask, AD=Last, AE=Final, AF=C3M
+      // Cash/3M settlement block: Column O (14) = metal name, P/Q (15/16) = Cash
+      // bid/ask, R/S (17/18) = 3-Month bid/ask. This is a separate small block
+      // (~9 rows right after the "METAL / CASH / 3M" header) — NOT related to
+      // the warehouse SYMBOL column in col A, and NOT the same as the
+      // "ASK SPREAD" forex table further right (cols 20-31), which is where
+      // this used to read from by mistake (that table is USD/INR, EUR/INR,
+      // GBP/INR spreads, not LME metal prices - CASH-3M always showed "—").
       for (final row in sheet.rows) {
-        if (row.length > 31) {
-          final rightSymbol = row[26].trim().toUpperCase();
-          if (rightSymbol.isNotEmpty && const ['CU', 'AL', 'ZN', 'PB', 'NI', 'SN', 'AA'].contains(rightSymbol)) {
-            final c3mValue = _parseSinglePrice(row[31]) ?? 0.0;
-            lmeC3MData[rightSymbol] = c3mValue;
-          }
+        if (row.length > 18) {
+          final metalName = row[14].trim();
+          final symbol = _c3mSymbolForMetalName(metalName);
+          if (symbol == null) continue;
+
+          final cashBid = _parseSinglePrice(row[15]);
+          final cashAsk = _parseSinglePrice(row[16]);
+          final threeMBid = _parseSinglePrice(row[17]);
+          final threeMAsk = _parseSinglePrice(row[18]);
+          if (cashBid == null || cashAsk == null || threeMBid == null || threeMAsk == null) continue;
+
+          final cashMid = (cashBid + cashAsk) / 2;
+          final threeMMid = (threeMBid + threeMAsk) / 2;
+          lmeC3MData[symbol] = cashMid - threeMMid;
         }
       }
     // Find header row starting with SYMBOL (usually row 3, index 2)

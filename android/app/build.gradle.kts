@@ -8,7 +8,10 @@ plugins {
 
 android {
     namespace = "com.example.market_hub_new"
-    compileSdk = flutter.compileSdkVersion
+    // Pinned explicitly instead of flutter.compileSdkVersion: this project's
+    // Flutter SDK is a year+ old and defaults to 35, which falls outside
+    // Google Play's "target API within 1 year of latest" requirement.
+    compileSdk = 36
     ndkVersion = "27.0.12077973"
 
     compileOptions {
@@ -20,24 +23,26 @@ android {
         jvmTarget = JavaVersion.VERSION_11.toString()
     }
 
+    signingConfigs {
+        create("release") {
+            keyAlias = "markethub"
+            keyPassword = "markethub@2026"
+            storeFile = file("markethub-release.jks")
+            storePassword = "markethub@2026"
+        }
+    }
+
     defaultConfig {
-        // TODO: Change to production Application ID before Play Store release
-        // Example: applicationId = "com.markethub.app"
-        applicationId = "com.example.market_hub_new"
-        // Minimum SDK set to 21 for broader device compatibility
+        applicationId = "com.markethub.metals"
         minSdk = 21
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
-            
-            // Enable R8 shrinking for smaller APK
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
