@@ -1,0 +1,12 @@
+# Copy this file to android/key.properties and fill it in. key.properties is git-ignored:
+# never commit it, and never commit the keystore (*.jks) it points to.
+#
+# Create a keystore once, keep it (and its passwords) somewhere safe and backed up. If it is
+# lost, you can no longer publish updates to the same app listing:
+#   keytool -genkey -v -keystore markethub-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias markethub
+#
+# storeFile is relative to the android/app folder (an absolute path also works).
+storeFile=markethub-release.jks
+storePassword=CHANGE_ME
+keyAlias=markethub
+keyPassword=CHANGE_ME

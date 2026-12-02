@@ -13,10 +13,10 @@
 
 // Prevent direct browser access without secret key
 $is_cli = php_sapi_name() === 'cli';
+require_once __DIR__ . '/../includes/cron_secret.php';
 if (!$is_cli) {
     $cron_key = isset($_REQUEST['key']) ? $_REQUEST['key'] : '';
-    $expected_key = 'mh_cron_X7k9pL2mN4qR8vW3yB6tJ0fH5dA1sC'; // Strong 40-char secret
-    if ($cron_key !== $expected_key) {
+    if (!cron_secret_matches($cron_key)) {
         http_response_code(403);
         echo json_encode(['error' => 'Unauthorized']);
         exit;
@@ -212,6 +212,17 @@ $tmp_cache = $CACHE_FILE . '.tmp';
 file_put_contents($tmp_cache, json_encode($new_cache, JSON_PRETTY_PRINT));
 rename($tmp_cache, $CACHE_FILE);
 $log_func("Cache updated.");
+
+// TEST MODE: inject fake changes to verify the new notification format
+if (!$is_cli && isset($_GET['test_notify'])) {
+    $test_city = strtoupper(trim($_GET['test_notify'])) ?: 'MUMBAI';
+    $all_changes = [
+        ['key' => "{$test_city}|Steel Sponge Scrap", 'category' => 'Steel', 'city' => $test_city, 'item' => 'Steel Sponge Scrap', 'old_price' => '34000', 'new_price' => '35000', 'direction' => 'up'],
+        ['key' => "{$test_city}|Steel HMS",          'category' => 'Steel', 'city' => $test_city, 'item' => 'Steel HMS',          'old_price' => '27000', 'new_price' => '27500', 'direction' => 'up'],
+        ['key' => "{$test_city}|Steel TMT 12mm",     'category' => 'Steel', 'city' => $test_city, 'item' => 'Steel TMT 12mm',     'old_price' => '51500', 'new_price' => '52000', 'direction' => 'up'],
+    ];
+    $log_func("TEST MODE: injecting " . count($all_changes) . " fake changes for city={$test_city}");
+}
 
 // Send notifications if there are changes
 if (!empty($all_changes)) {
@@ -551,76 +562,91 @@ function send_spot_price_notification($changes) {
     }
     
     $results = ['sent' => 0, 'failed' => 0];
-    
+
+    // Group by category, then by city — one notification per (category, city) pair.
+    // Body lists only the distinct item names that changed, ending with "Prices Updated".
+    // No prices or arrows — matches competitor style (e.g. "Sponge Scrap HMS Old Scrap TMT 12mm Prices Updated").
     foreach ($by_category as $cat_label => $cat_changes) {
-        // If there are many changes in one category, it's likely a bulk update or noise
-        // But if it's just a few, it's more relevant
-        
-        $title = "MH Spot Update";
-        $body_parts = [];
-        
-        // Group by city within category (if applicable)
         $by_city = [];
         foreach ($cat_changes as $c) {
             $city = $c['city'] ? $c['city'] : 'Market';
             if (!isset($by_city[$city])) $by_city[$city] = [];
             $by_city[$city][] = $c;
         }
-        
+
         foreach ($by_city as $city => $city_changes) {
-            $count = count($city_changes);
-            
-            // Simplified notification body - just say "price updated"
-            $details = [];
-             foreach ($city_changes as $ch) {
-                $arrow = $ch['direction'] === 'up' ? '↑' : '↓';
-                
-                // Clean item name
+            // Build deduped list of clean item names for this city/category
+            $items = [];
+            foreach ($city_changes as $ch) {
                 $item_display = trim(str_replace($city, '', $ch['item']));
-                $details[] = "{$item_display}: ₹{$ch['new_price']} {$arrow}";
+                // Strip leading category prefix (e.g. "General Sponge Scrap" -> "Sponge Scrap")
+                $item_display = preg_replace('/^(General|Copper|Brass|Aluminium|Gun Metal|Zinc|Steel|Nickel|Tin|Lead|Nickel Cathode)\s+/i', '', $item_display);
+                $item_display = trim($item_display);
+                if ($item_display === '') continue;
+                if (!in_array($item_display, $items, true)) {
+                    $items[] = $item_display;
+                }
             }
-            
-            $city_display = ($city !== 'Market' && $city !== 'Forex' && $city !== 'Settlement' && $city !== 'Warehouse') ? ucfirst(strtolower($city)) . ": " : "";
-            $body_parts[] = $city_display . implode(', ', $details);
+            if (empty($items)) continue;
+
+            // Title: "{City} Price Update" for city-based, "{Category} Update" otherwise
+            $is_city_based = !in_array($city, ['Market', 'Forex', 'Settlement', 'Warehouse'], true);
+            if ($is_city_based) {
+                $title = ucwords(strtolower($city)) . ' Price Update';
+            } else if ($city === 'Forex') {
+                $title = 'Forex Update';
+            } else if ($city === 'Settlement') {
+                $title = 'LME Settlement Update';
+            } else if ($city === 'Warehouse') {
+                $title = 'LME Warehouse Update';
+            } else {
+                $title = $cat_label . ' Update';
+            }
+
+            // Body: cap items at 8 to keep it readable
+            $shown = array_slice($items, 0, 8);
+            $more = count($items) - count($shown);
+            $body = implode(' ', $shown) . ' Prices Updated';
+            if ($more > 0) {
+                $body = implode(' ', $shown) . " +{$more} more Prices Updated";
+            }
+            if (strlen($body) > 180) {
+                $body = substr($body, 0, 177) . '...';
+            }
+
+            // FCM data payload for deep-linking
+            $first_change = $city_changes[0];
+            $type = 'price_alert';
+            if ($cat_label === 'Forex') $type = 'forex_update';
+            if ($cat_label === 'LME Futures') $type = 'futures_update';
+            if ($cat_label === 'LME Settlement') $type = 'settlement_update';
+
+            $data = [
+                'type'         => $type,
+                'category'     => $cat_label,
+                'city'         => $first_change['city'],
+                'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
+            ];
+
+            // Store in DB
+            try {
+                $changes_json = json_encode($city_changes);
+                db_insert(
+                    "INSERT INTO notifications (type, title, message, data) VALUES (?, ?, ?, ?)",
+                    'ssss',
+                    [$type, $title, $body, $changes_json]
+                );
+            } catch (Exception $e) {
+                error_log("Failed to store notification: " . $e->getMessage());
+            }
+
+            // Send push to all
+            $res = send_push_to_all($title, $body, $data);
+            $results['sent'] += $res['sent'];
+            $results['failed'] += $res['failed'];
         }
-        
-        // Final body construction
-        $body = "{$cat_label}: " . implode(' | ', $body_parts);
-        if (strlen($body) > 180) {
-            $body = substr($body, 0, 177) . '...';
-        }
-        
-        // FCM data payload for deep-linking
-        $first_change = $cat_changes[0];
-        $type = 'price_alert';
-        if ($cat_label === 'Forex') $type = 'forex_update';
-        if ($cat_label === 'LME Futures') $type = 'futures_update';
-        
-        $data = [
-            'type'         => $type,
-            'category'     => $cat_label,
-            'city'         => $first_change['city'],
-            'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
-        ];
-        
-        // Store in DB
-        try {
-            $changes_json = json_encode($cat_changes);
-            db_insert(
-                "INSERT INTO notifications (type, title, message, data) VALUES (?, ?, ?, ?)",
-                'ssss',
-                [$type, $title, $body, $changes_json]
-            );
-        } catch (Exception $e) {
-            error_log("Failed to store notification: " . $e->getMessage());
-        }
-        
-        // Send push to all
-        $res = send_push_to_all($title, $body, $data);
-        $results['sent'] += $res['sent'];
-        $results['failed'] += $res['failed'];
     }
-    
+
     return $results;
 }
 /**

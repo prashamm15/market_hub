@@ -52,7 +52,7 @@ Real-time commodity market tracking app (Indian metals market). Flutter mobile a
 ### Authentication
 - Auth token: `base64(user_id:device_token)` — single device login enforced
 - FCM V1 API: JWT with base64url encoding (NOT standard base64)
-- Cron secret for monitor endpoints: `mh_cron_X7k9pL2mN4qR8vW3yB6tJ0fH5dA1sC`
+- Cron secret for monitor endpoints: not stored in the repo; set it in `admin/config/secrets.php` (see `secrets.example.php`) or the `MARKETHUB_CRON_SECRET` environment variable, and use the same value in each sheet's Apps Script
 
 ### Notification Flow
 1. Content created in admin panel → `send_content_notification()` → FCM to all users
@@ -72,10 +72,10 @@ flutter run
 ### Testing notifications
 ```
 # Test spot price monitor (triggers test notification):
-curl "https://mehrgrewal.com/markethub/api/spot_price_monitor.php?key=mh_cron_X7k9pL2mN4qR8vW3yB6tJ0fH5dA1sC&test_notify=DELHI&debug=1"
+curl "https://YOUR-DOMAIN/market_hub/api/spot_price_monitor.php?key=YOUR_CRON_SECRET&test_notify=DELHI&debug=1"
 
 # Debug mode (no test notification):
-curl "https://mehrgrewal.com/markethub/api/spot_price_monitor.php?key=mh_cron_X7k9pL2mN4qR8vW3yB6tJ0fH5dA1sC&debug=1"
+curl "https://YOUR-DOMAIN/market_hub/api/spot_price_monitor.php?key=YOUR_CRON_SECRET&debug=1"
 ```
 
 ### Deployment

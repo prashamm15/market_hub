@@ -158,19 +158,7 @@ INSERT INTO settings (setting_key, setting_value) VALUES
 ('contact_email', 'support@markethub.com'),
 ('contact_whatsapp', '+91 9876543210'),
 ('contact_address', 'Mumbai, Maharashtra, India'),
-('firebase_service_account', '{
-  "type": "service_account",
-  "project_id": "market-hub-58dca",
-  "private_key_id": "03722d3d8672c046d78eee11ea116a213baacc1a",
-  "private_key": "-----BEGIN PRIVATE KEY-----\\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQD16C/dE7BLvqQ4\\nT03EefA99vz1xugEzoprj3jtaq/ZOxQMl6eSp1lyL+1S36tN8678gcf7YJy/aKtJ\\nDjIVa4xtHQERBl4O5sZKCheRLa6lU/0hKRIIuP/NuoxMKJlGucHi+NDeLBegTFob\\nNf7KNfhG94kxz6VK0zxqiX2fQdgzaLHIQebzFIKuts5d5J1KgMcvc4AEJYNPQ+88\\nr7XYwcSVRtmKuhFWy8CzjiSZ/zscLWnv1NPnA80cBKQSVB0sEeRnIZMTO3gyEQ66\\nTGweqm6hwgE+3hAuuvusK6HBxw3on0vV7zli0kTnjij1AsMQiASjOFes4BPXrxvd\\nd1Q+ANOJAgMBAAECggEAP4e2geu5wr/khmW6pjWIo0Ghtc+nFsLTkRlWeSP0fW9d\\nbSlrEiDpI26NZjlB9RgtT7Ap3eBmbq8YfX3M46rO80uogGEAQOJPPUahMxE1yyHJ\\nRl1petZsxBZbc7uTaenI1R5KO/PxQKkpKFmJU22hEJiYGcXXIt8y/yU5TsFAnXr/\\nuaMPKJIN4OuWPTsH4e1Mn2En6G6u02SOWWExVpdhzRE+GpgL5vmdoGT0MLu7Ov/C\\n8qKUKTkZTEpKCORIVMKo/hQNHxnOrm+3ohlVckPGYRS4lFwDiJc3lmcznT6DG1kq\\n4E1gvPTMIt2i4An7Z3hAwG+alpujmbL5UV02SbyeDwKBgQD8wU98NTKJesswQDF+\\nTrUiO0etkw8k1NBl8tmH1tKkFV71twR0TA9Nd44iQHMR39XiakmOAQhLpTw3tvWa\\n8nMA95lsnia+AivQQxEhqtmeSZ9s8JwOCpFDm4iqM2XrZFqcZPK6e49J1j0YzStH\\n3BSZkzZmf2WwKHrQ4m4FhTRowwKBgQD5EF6rfXY5LML++8Jj6FdXrn7DvngH+iOt\\nfG8qY796i8oOXH7ZixRwHpsk4WZNQUlDw5pGYKzeGreqacYD3mNjbaQmIzVnhCTt\\nZX00ZhVnA8Xewv0Kj7ansEBbEz4HboeOexMsuuRnwtNv4jeqmTTbXoECEh2O/WMp\\n8kgVF/5twwKBgDJWXXojLhlrNyQ45KJ/Elvq6m+LJizzpT1ojCIdin3bM7pD5MM0\\nkqee89OmekRJC9O3z0ZUtk46bi+6ZFejiXvb09Zp+NVGoWsssDDAUe7QQsvzb2Ds\\ngdmxFBqxec7Tgag8AotZKERQQoK5+bCqCAA97Uuke6AFr9ACCF9ZFAL5AoGARCXi\\ngXHWw1YoFLS2P7f3DhrEvLKFDUm4MWP21tZsMg/FvaA5ZTTU5si5EqJJ56GRdmUy\\n9UbGhg8xagN/FtfmwfHiFD1WA3j40awPUiMMgB9cKNOZgSZJiCCFu2XMdyQbGzU5\\nzedlT67TQ63WJWu+Nrfo/LQQOmvCkluktYDXMRkCgYA7dWi5WUWs2RMEHAAbaLrO\\n7E/Ruz3rkbYsvj1nKU2YaaiBxupFFG0fFg1SgdcdnjNQTsuH5sfGnSzatGtJMys4\\nxSD8Yzv8UUsPSyB70U33mB6LVPsWlQws5McWNfW7F6WL1VTOOnUeoUECBMFDLIYz\\n0aCA0WZEPtDSB3zXax8nnQ==\\n-----END PRIVATE KEY-----\\n",
-  "client_email": "firebase-adminsdk-fbsvc@market-hub-58dca.iam.gserviceaccount.com",
-  "client_id": "112989263646484850552",
-  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-  "token_uri": "https://oauth2.googleapis.com/token",
-  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
-  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-fbsvc%40market-hub-58dca.iam.gserviceaccount.com",
-  "universe_domain": "googleapis.com"
-}')
+('firebase_service_account', '')
 ON DUPLICATE KEY UPDATE id=id;
 
 -- ============================================

@@ -2,7 +2,7 @@
 /**
  * FCM Status & Quick-Fix Tool
  *
- * Visit: https://mehrgrewal.com/markethub/api/fcm_status.php?key=mh_cron_X7k9pL2mN4qR8vW3yB6tJ0fH5dA1sC
+ * Visit: https://YOUR-DOMAIN/market_hub/api/fcm_status.php?key=YOUR_CRON_SECRET
  *
  * Add &fix=1  to delete the stale token cache (forces re-auth on next notification)
  * Add &test=1 to send a test notification to the first user in the DB
@@ -13,8 +13,9 @@ ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
+require_once __DIR__ . '/../includes/cron_secret.php';
 $cron_key = $_GET['key'] ?? '';
-if ($cron_key !== 'mh_cron_X7k9pL2mN4qR8vW3yB6tJ0fH5dA1sC') {
+if (!cron_secret_matches($cron_key)) {
     http_response_code(403);
     die(json_encode(['error' => 'Unauthorized']));
 }

@@ -52,3 +52,15 @@ android/app/google-services.json
 admin/api/fcm_service_account.local.json
 tmp/test_pk.php
 
+# Local secrets / machine-specific config - never commit
+admin/config/database.php
+admin/config/secrets.php
+android/key.properties
+*.jks
+*.keystore
+.claude/
+
+# Server runtime data written by the spot price monitor
+admin/api/spot_cache*.json
+admin/api/spot_changed_at.json
+admin/api/spot_changed_at.json.tmp

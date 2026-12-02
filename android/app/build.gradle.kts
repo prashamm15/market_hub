@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -5,6 +7,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
 }
+
+// Release signing comes from android/key.properties, which is git-ignored (copy
+// key.properties.example). Nothing secret is stored in this file.
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val hasReleaseKey = keystoreProperties.getProperty("storeFile") != null
 
 android {
     namespace = "com.example.market_hub_new"
@@ -24,11 +34,14 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            keyAlias = "markethub"
-            keyPassword = "markethub@2026"
-            storeFile = file("markethub-release.jks")
-            storePassword = "markethub@2026"
+        if (hasReleaseKey) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                // Relative paths are relative to android/app; absolute paths work too.
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
         }
     }
 
@@ -42,7 +55,12 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                // Only used for test builds that opt in (see the check below).
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -50,6 +68,25 @@ android {
                 "proguard-rules.pro"
             )
         }
+    }
+}
+
+// A release build without the real key would be signed with the debug key. Such an
+// APK cannot update an installed release build and cannot go to the Play Store, so
+// refuse unless it was asked for on purpose:
+//   flutter build apk --release -PallowDebugSigning=true
+gradle.taskGraph.whenReady {
+    val buildsRelease = allTasks.any {
+        it.name.endsWith("Release") &&
+            (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package"))
+    }
+    if (buildsRelease && !hasReleaseKey && !project.hasProperty("allowDebugSigning")) {
+        throw GradleException(
+            "android/key.properties was not found, so the release build cannot be signed. " +
+                "Copy android/key.properties.example to android/key.properties and fill it in " +
+                "(see README: Signing). For a throw-away test APK signed with the debug key, add " +
+                "-PallowDebugSigning=true to the flutter build command."
+        )
     }
 }
 

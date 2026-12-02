@@ -10,7 +10,7 @@ var TIMESTAMP_SHEET_NAME = "_timestamps";
 var TIMEZONE = "Asia/Kolkata";
 var DATE_FORMAT = "dd-MM-yyyy HH:mm:ss";
 
-var CRON_SECRET = "mh_cron_X7k9pL2mN4qR8vW3yB6tJ0fH5dA1sC";
+var CRON_SECRET = "PASTE_YOUR_CRON_SECRET_HERE"; // must equal cron_secret on the server
 var WEBHOOK_URL = "https://evolinkai.com/market_hub/api/spot_price_monitor.php?key=" + CRON_SECRET;
 
 // ─── Main Trigger ────────────────────────────────────────────────
