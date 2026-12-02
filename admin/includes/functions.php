@@ -80,7 +80,9 @@ function redirect($url, $type = null, $message = null) {
     // fanout in api/config.php) — only does anything when running under
     // PHP-FPM; harmless no-op otherwise, so this never changes behaviour on
     // a host that doesn't support it.
-    if (function_exists('fastcgi_finish_request')) {
+    // PHP-FPM provides fastcgi_finish_request(); LiteSpeed (this host) provides
+    // litespeed_finish_request() instead. Either one does the job.
+    if (function_exists('litespeed_finish_request') || function_exists('fastcgi_finish_request')) {
         // Release the session lock first: fastcgi_finish_request() does NOT
         // do this on its own, and PHP's default file-based session handler
         // holds an exclusive lock on the admin's session until the script
@@ -91,7 +93,11 @@ function redirect($url, $type = null, $message = null) {
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
         }
-        fastcgi_finish_request();
+        if (function_exists('litespeed_finish_request')) {
+            litespeed_finish_request();
+        } else {
+            fastcgi_finish_request();
+        }
     }
     exit;
 }
