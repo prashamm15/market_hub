@@ -11,7 +11,7 @@ var TIMEZONE = "Asia/Kolkata";
 var DATE_FORMAT = "dd-MM-yyyy HH:mm:ss";
 
 var CRON_SECRET = "mh_cron_X7k9pL2mN4qR8vW3yB6tJ0fH5dA1sC";
-var WEBHOOK_URL = "https://mehrgrewal.com/markethub/api/spot_price_monitor.php?key=" + CRON_SECRET;
+var WEBHOOK_URL = "https://evolinkai.com/market_hub/api/spot_price_monitor.php?key=" + CRON_SECRET;
 
 // ─── Main Trigger ────────────────────────────────────────────────
 function onSheetEdit(e) {

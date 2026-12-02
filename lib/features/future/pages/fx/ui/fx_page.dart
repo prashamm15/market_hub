@@ -6,6 +6,7 @@ import '../../../../../shared/widgets/loaders/shimmer_loader.dart';
 import '../controller/fx_controller.dart';
 import '../../../../../shared/widgets/common/metal_detail_dialog.dart';
 import 'package:intl/intl.dart';
+import '../../../../../shared/widgets/common/price_flash.dart';
 
 class FxPage extends StatelessWidget {
   const FxPage({super.key});
@@ -190,11 +191,14 @@ class FxPage extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
-                      hasData ? pair.rate!.toStringAsFixed(4) : 'N/A',
-                      style: TextStyles.bodyMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: hasData ? null : Colors.grey[400],
+                    PriceFlash(
+                      value: hasData ? pair.rate!.toStringAsFixed(4) : 'N/A',
+                      child: Text(
+                        hasData ? pair.rate!.toStringAsFixed(4) : 'N/A',
+                        style: TextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: hasData ? null : Colors.grey[400],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 2),

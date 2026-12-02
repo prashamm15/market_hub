@@ -74,6 +74,25 @@ function redirect($url, $type = null, $message = null) {
         set_flash($type, $message);
     }
     header("Location: $url");
+    // Hands the response back to the browser right now instead of only after
+    // PHP fully finishes the request (including any work deferred to
+    // register_shutdown_function, such as send_content_notification's push
+    // fanout in api/config.php) — only does anything when running under
+    // PHP-FPM; harmless no-op otherwise, so this never changes behaviour on
+    // a host that doesn't support it.
+    if (function_exists('fastcgi_finish_request')) {
+        // Release the session lock first: fastcgi_finish_request() does NOT
+        // do this on its own, and PHP's default file-based session handler
+        // holds an exclusive lock on the admin's session until the script
+        // truly ends — which, with the push fanout now running afterward in
+        // a shutdown function, could be a long time. Without this, the
+        // admin opening another admin page in a second tab while that
+        // background work runs would sit there blocked on the same lock.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        fastcgi_finish_request();
+    }
     exit;
 }
 

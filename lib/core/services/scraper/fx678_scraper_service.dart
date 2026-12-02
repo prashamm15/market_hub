@@ -1,6 +1,7 @@
 ﻿import 'package:html/parser.dart' as parser;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
+import '../../constants/api_constants.dart';
 
 class FX678ScraperService {
   static const String _baseUrl = 'https://quote.fx678.com/exchange';
@@ -209,20 +210,58 @@ class FX678ScraperService {
     return _fetchAndParse('MAINMETAL', _mainMetalMapping);
   }
 
+  // When the phone cannot reach fx678.com itself (blocked/slow network, old
+  // certificate store), the same page is fetched by our own server instead and
+  // remembered as the preferred route for a while so polls stay fast.
+  static final Map<String, DateTime> _proxyPreferredUntil = {};
+
+  Future<String?> _getBody(Uri url, Duration timeout) async {
+    try {
+      final response =
+          await http.get(url, headers: _headers).timeout(timeout);
+      if (response.statusCode != 200) {
+        debugPrint('Failed to fetch $url: ${response.statusCode}');
+        return null;
+      }
+      return response.body;
+    } catch (e) {
+      debugPrint('Error fetching $url: $e');
+      return null;
+    }
+  }
+
   Future<List<ScrapedMetal>> _fetchAndParse(
       String exchange, Map<String, String> nameMapping) async {
-    try {
-      final url = Uri.parse('$_baseUrl/$exchange');
-      debugPrint('Fetching $url...');
+    final direct = Uri.parse('$_baseUrl/$exchange');
+    final proxy = Uri.parse(
+        '${ApiConstants.adminBaseUrl}market_proxy.php?exchange=$exchange');
 
-      final response = await http.get(url, headers: _headers);
+    final proxyFirst =
+        (_proxyPreferredUntil[exchange]?.isAfter(DateTime.now()) ?? false);
+    final routes = proxyFirst ? [proxy, direct] : [direct, proxy];
 
-      if (response.statusCode != 200) {
-        debugPrint('Failed to fetch $exchange: ${response.statusCode}');
-        return [];
+    for (final route in routes) {
+      final isProxy = identical(route, proxy);
+      final body = await _getBody(
+          route, isProxy ? const Duration(seconds: 15) : const Duration(seconds: 8));
+      if (body == null) continue;
+      final metals = _parseExchange(body, exchange, nameMapping);
+      if (metals.isEmpty) continue;
+      if (isProxy) {
+        _proxyPreferredUntil[exchange] =
+            DateTime.now().add(const Duration(minutes: 10));
+      } else {
+        _proxyPreferredUntil.remove(exchange);
       }
+      return metals;
+    }
+    return [];
+  }
 
-      final document = parser.parse(response.body);
+  List<ScrapedMetal> _parseExchange(
+      String body, String exchange, Map<String, String> nameMapping) {
+    try {
+      final document = parser.parse(body);
       final List<ScrapedMetal> metals = [];
 
       final rows = document.querySelectorAll('tr');

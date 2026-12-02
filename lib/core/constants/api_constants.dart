@@ -1,7 +1,7 @@
 /// API Constants for Market Hub App
 class ApiConstants {
   // Admin Dashboard Base URL
-  static const String adminBaseUrl = 'https://mehrgrewal.com/markethub/api/';
+  static const String adminBaseUrl = 'https://evolinkai.com/market_hub/api/';
   
   // Original Base URL (for existing features)
   static const String baseUrl = 'https://api.markethubindia.com';
@@ -21,7 +21,8 @@ class ApiConstants {
   static const String adminHindiNews = 'news-hindi.php';
   static const String adminCirculars = 'circulars.php';
   static const String adminLatestUpdates = 'latest-updates.php';
-  static const String adminAds = 'https://mehrgrewal.com/markethub/api/get_ads.php';
+  static const String adminSpotChangedAt = 'spot_changed_at.php';
+  static const String adminAds = '${adminBaseUrl}get_ads.php';
   static const String adminSettings = 'settings.php';
   static const String adminFeedback = 'feedback.php';
   static const String adminForgotPin = 'forgot-pin.php';

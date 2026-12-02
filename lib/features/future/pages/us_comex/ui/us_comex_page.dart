@@ -7,6 +7,7 @@ import '../../../../../shared/widgets/loaders/shimmer_loader.dart';
 import '../controller/us_comex_controller.dart';
 import '../../../../../shared/widgets/common/metal_detail_dialog.dart';
 import 'package:intl/intl.dart';
+import '../../../../../shared/widgets/common/price_flash.dart';
 
 class USComexPage extends StatelessWidget {
   const USComexPage({super.key});
@@ -275,11 +276,14 @@ class USComexPage extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
-                      hasData ? '\$${metal.lastPrice!.toStringAsFixed(2)}' : 'N/A',
-                      style: TextStyles.bodyMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: hasData ? null : Colors.grey[400],
+                    PriceFlash(
+                      value: hasData ? '\$${metal.lastPrice!.toStringAsFixed(2)}' : 'N/A',
+                      child: Text(
+                        hasData ? '\$${metal.lastPrice!.toStringAsFixed(2)}' : 'N/A',
+                        style: TextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: hasData ? null : Colors.grey[400],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 2),

@@ -4,6 +4,7 @@ import '../../../core/network/websocket_service.dart';
 import '../../../core/storage/local_storage.dart';
 import '../../../core/services/external_data_service.dart';
 import '../../../core/services/google_sheets_service.dart';
+import '../../../core/services/notification_navigation.dart';
 
 class NavigationController extends GetxController {
   late final RxInt currentIndex;
@@ -28,6 +29,14 @@ class NavigationController extends GetxController {
   void onInit() {
     super.onInit();
     _initServices();
+  }
+
+  @override
+  void onReady() {
+    super.onReady();
+    // A notification tapped while the app was cold-starting is replayed now
+    // that every tab's controller exists.
+    consumePendingNotificationNavigation();
   }
 
   Future<void> _initServices() async {

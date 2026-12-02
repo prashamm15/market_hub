@@ -198,13 +198,15 @@ class LoginController extends GetxController {
         // Navigate to main
         Get.offAllNamed(AppRoutes.main);
       } else {
-        await _handleFailedAttempt();
+        // Only a real rejection from the server counts towards the lockout.
+        if (response['unreachable'] != true) {
+          await _handleFailedAttempt();
+        }
         errorMessage.value = response['error'] ?? 'Login failed';
         pinController.clear();
       }
     } catch (e) {
       debugPrint('LOGIN CONTROLLER ERROR: $e');
-      await _handleFailedAttempt();
       errorMessage.value = 'Login failed: $e'; // Show exact error to user for debugging
       pinController.clear();
     } finally {

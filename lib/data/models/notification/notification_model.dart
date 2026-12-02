@@ -15,6 +15,13 @@ class NotificationModel {
   final bool isRead;
   final String? navigationRoute;
   final Map<String, dynamic>? navigationArgs;
+  /// The original, un-collapsed FCM type (e.g. 'hindi_news', 'circular',
+  /// 'home_update') — [type] above groups several of these into one bucket
+  /// for the filter chips, which loses exactly the detail needed to route
+  /// a tap on this notification to its real source screen. Null for
+  /// notifications stored before this field existed; tapping those falls
+  /// back to the general Notifications page rather than guessing.
+  final String? fcmType;
 
   NotificationModel({
     required this.id,
@@ -25,6 +32,7 @@ class NotificationModel {
     this.isRead = false,
     this.navigationRoute,
     this.navigationArgs,
+    this.fcmType,
   });
 
   NotificationModel copyWith({
@@ -36,6 +44,7 @@ class NotificationModel {
     bool? isRead,
     String? navigationRoute,
     Map<String, dynamic>? navigationArgs,
+    String? fcmType,
   }) {
     return NotificationModel(
       id: id ?? this.id,
@@ -46,6 +55,7 @@ class NotificationModel {
       isRead: isRead ?? this.isRead,
       navigationRoute: navigationRoute ?? this.navigationRoute,
       navigationArgs: navigationArgs ?? this.navigationArgs,
+      fcmType: fcmType ?? this.fcmType,
     );
   }
 
@@ -62,6 +72,7 @@ class NotificationModel {
       isRead: json['isRead'] as bool? ?? false,
       navigationRoute: json['navigationRoute'] as String?,
       navigationArgs: json['navigationArgs'] as Map<String, dynamic>?,
+      fcmType: json['fcmType'] as String?,
     );
   }
 
@@ -75,6 +86,7 @@ class NotificationModel {
       'isRead': isRead,
       'navigationRoute': navigationRoute,
       'navigationArgs': navigationArgs,
+      'fcmType': fcmType,
     };
   }
 }

@@ -13,6 +13,7 @@ import '../../home/ui/widgets/side_menu.dart';
 import 'package:intl/intl.dart';
 import '../../../shared/widgets/common/common_app_bar_title.dart';
 import '../../../shared/widgets/common/metal_detail_dialog.dart';
+import '../../../shared/widgets/common/price_flash.dart';
 
 class SpotPriceScreen extends GetView<SpotPriceController> {
   const SpotPriceScreen({super.key});
@@ -341,6 +342,7 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
                    final item = controller.ferrousPrices[index];
                    final key = 'Ferrous|${item.category}|${item.city}';
                   return InkWell(
+                    key: ValueKey(key),
                     onTap: () {
                       MetalDetailDialog.show(
                         context,
@@ -369,18 +371,21 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
                                       item.city,
                                       style: TextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
                                   ),
-                                  Text(
-                                      Formatters.formatCurrency(item.price),
-                                      style: TextStyles.bodyLarge.copyWith(
-                                          color: ColorConstants.primaryBlue,
-                                          fontWeight: FontWeight.bold
-                                      ),
+                                  PriceFlash(
+                                    value: item.price.toString(),
+                                    child: Text(
+                                        Formatters.formatCurrency(item.price),
+                                        style: TextStyles.bodyLarge.copyWith(
+                                            color: ColorConstants.primaryBlue,
+                                            fontWeight: FontWeight.bold
+                                        ),
+                                    ),
                                   ),
                               ],
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              _getUpdatedAgo(key),
+                              _getUpdatedAgo(key, item.lastUpdated),
                               style: TextStyles.caption.copyWith(color: ColorConstants.textHint, fontSize: 10),
                             ),
                           ],
@@ -573,8 +578,9 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
 
       final hasTwoPrices = item.price2 != null;
       final key = 'NonFerrous|$sectionName|${item.name}|${controller.selectedNonFerrousCity.value}';
-      
+
       return InkWell(
+        key: ValueKey(key),
         onTap: () {
           MetalDetailDialog.show(
             Get.context!,
@@ -612,11 +618,14 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(
-                          item.displayPrice1,
-                          style: TextStyles.bodyLarge.copyWith(
-                            color: ColorConstants.primaryBlue,
-                            fontWeight: FontWeight.bold,
+                        PriceFlash(
+                          value: item.displayPrice1,
+                          child: Text(
+                            item.displayPrice1,
+                            style: TextStyles.bodyLarge.copyWith(
+                              color: ColorConstants.primaryBlue,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ],
@@ -628,11 +637,14 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(
-                          item.displayPrice2,
-                          style: TextStyles.bodyLarge.copyWith(
-                            color: const Color(0xFF1E8449),
-                            fontWeight: FontWeight.bold,
+                        PriceFlash(
+                          value: item.displayPrice2,
+                          child: Text(
+                            item.displayPrice2,
+                            style: TextStyles.bodyLarge.copyWith(
+                              color: const Color(0xFF1E8449),
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ],
@@ -641,12 +653,15 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
                 ] else
                   Expanded(
                     flex: 2,
-                    child: Text(
-                      item.displayPrice1,
-                      textAlign: TextAlign.end,
-                      style: TextStyles.bodyLarge.copyWith(
-                        color: ColorConstants.primaryBlue,
-                        fontWeight: FontWeight.bold,
+                    child: PriceFlash(
+                      value: item.displayPrice1,
+                      child: Text(
+                        item.displayPrice1,
+                        textAlign: TextAlign.end,
+                        style: TextStyles.bodyLarge.copyWith(
+                          color: ColorConstants.primaryBlue,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
@@ -654,7 +669,7 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
             ),
             const SizedBox(height: 6),
             Text(
-              _getUpdatedAgo(key),
+              _getUpdatedAgo(key, item.lastUpdated),
               style: TextStyles.caption.copyWith(color: ColorConstants.textHint, fontSize: 10),
             ),
           ],
@@ -830,6 +845,7 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
                   final key = 'Minor|${item.category}|${item.item}|${item.quality}';
                   // Item, Quality, Price, Unit, Date
                   return InkWell(
+                    key: ValueKey(key),
                     onTap: () {
                       MetalDetailDialog.show(
                         context,
@@ -865,11 +881,14 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
-                                    Text(
-                                      Formatters.formatCurrency(double.tryParse(item.price.replaceAll(',', '')) ?? 0),
-                                      style: TextStyles.bodyLarge.copyWith(
-                                          color: ColorConstants.primaryBlue,
-                                          fontWeight: FontWeight.bold
+                                    PriceFlash(
+                                      value: item.price,
+                                      child: Text(
+                                        Formatters.formatCurrency(double.tryParse(item.price.replaceAll(',', '')) ?? 0),
+                                        style: TextStyles.bodyLarge.copyWith(
+                                            color: ColorConstants.primaryBlue,
+                                            fontWeight: FontWeight.bold
+                                        ),
                                       ),
                                     ),
                                     Text(
@@ -900,7 +919,7 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              _getUpdatedAgo(key),
+                              _getUpdatedAgo(key, item.parsedDate),
                               style: TextStyles.caption.copyWith(color: ColorConstants.textHint, fontSize: 10),
                             ),
                           ],
@@ -1391,8 +1410,12 @@ class SpotPriceScreen extends GetView<SpotPriceController> {
       duration: const Duration(seconds: 2),
     );
   }
-  String _getUpdatedAgo(String key) {
-    final updated = controller.itemLastUpdated[key];
+  /// [fallback] is the row's own date from the sheet, used only on the very
+  /// first frame before the controller has stamped a tracked time for this
+  /// key — so this never falsely claims "Just now" for data that's actually
+  /// been sitting unchanged for a while.
+  String _getUpdatedAgo(String key, [DateTime? fallback]) {
+    final updated = controller.itemLastUpdated[key] ?? fallback;
     if (updated == null) return 'Updated: Just now';
     final dateStr = DateFormat('dd MMM, hh:mm a').format(updated);
     final relativeStr = Formatters.formatRelativeTime(updated);

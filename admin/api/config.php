@@ -544,17 +544,32 @@ function send_content_notification($type, $title, $content_id, $target_plans = n
         'circular' => 'MH Circular Update',
         'home_update' => 'MH Alert'
     ];
-    
+
     $notification_title = $type_labels[$type] ?? 'New Content';
     $notification_body = $title;
-    
+
     $data = [
         'type' => $type,
         'content_id' => strval($content_id),
         'click_action' => 'FLUTTER_NOTIFICATION_CLICK'
     ];
-    
-    return send_push_to_all($notification_title, $notification_body, $data, $target_plans);
+
+    // send_push_to_all() makes one sequential HTTP call to FCM per approved
+    // user with a token (182 of them as of 2026-11-30) — several seconds to
+    // over a minute. Called inline, that made every "Add News"/"Add Circular"/
+    // etc. save in the admin panel feel hung for the whole fanout, since the
+    // page couldn't redirect until this function returned. Deferred to a
+    // shutdown function instead: it still runs this request, just after
+    // redirect() (in includes/functions.php) has already handed the response
+    // back to the admin's browser via fastcgi_finish_request(), so the save
+    // completes instantly from the admin's point of view and the fanout
+    // happens invisibly afterward. On a host without FPM (no
+    // fastcgi_finish_request), this degrades to exactly the old behaviour —
+    // no regression, just no speed-up there either.
+    register_shutdown_function(function () use ($notification_title, $notification_body, $data, $target_plans) {
+        send_push_to_all($notification_title, $notification_body, $data, $target_plans);
+    });
+    return true;
 }
 
 /**

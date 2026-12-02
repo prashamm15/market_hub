@@ -331,7 +331,11 @@ class AdminApiService extends GetxService {
       return _handleError(e);
     } catch (e) {
       debugPrint('LOGIN UNEXPECTED ERROR: $e');
-      return {'success': false, 'error': 'Unexpected error: $e'};
+      return {
+        'success': false,
+        'error': 'Unexpected error: $e',
+        'unreachable': true,
+      };
     }
   }
 
@@ -807,8 +811,18 @@ class AdminApiService extends GetxService {
       errorMessage = 'No internet connection';
     } else if (e.type == DioExceptionType.connectionTimeout) {
       errorMessage = 'Connection timeout';
+    } else if (e.type == DioExceptionType.badCertificate ||
+        e.error is TlsException) {
+      errorMessage =
+          'Cannot connect securely to the Market Hub server. Please try again later.';
     }
 
-    return {'success': false, 'error': errorMessage};
+    // No reply, or a server fault: the request was never judged on its merits.
+    final status = e.response?.statusCode;
+    return {
+      'success': false,
+      'error': errorMessage,
+      'unreachable': status == null || status >= 500,
+    };
   }
 }

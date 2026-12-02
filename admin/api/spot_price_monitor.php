@@ -196,6 +196,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['csv_data'], $_POST['s
     }
 }
 
+// Record when each price last changed (served to the app by spot_changed_at.php).
+// Isolated so a problem here can never stop the notifications below.
+if (is_file(__DIR__ . '/spot_change_tracker.php')) {
+    try {
+        require_once __DIR__ . '/spot_change_tracker.php';
+        spot_track_changes($cache, $new_cache);
+    } catch (Throwable $e) {
+        error_log('spot_change_tracker: ' . $e->getMessage());
+    }
+}
+
 // Save updated cache atomically
 $tmp_cache = $CACHE_FILE . '.tmp';
 file_put_contents($tmp_cache, json_encode($new_cache, JSON_PRETTY_PRINT));

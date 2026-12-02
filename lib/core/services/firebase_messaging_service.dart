@@ -3,9 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:get/get.dart';
 import '../storage/local_storage.dart';
-import '../../features/navigation/controller/navigation_controller.dart';
-import '../../features/alerts/controller/alerts_controller.dart';
-import '../../features/spot_price/controller/spot_price_controller.dart';
+import 'notification_navigation.dart';
 
 /// Background message handler (must be top-level function)
 @pragma('vm:entry-point')
@@ -142,6 +140,7 @@ class FirebaseMessagingService extends GetxService {
     if (notification != null) {
       final data = message.data;
       final typeStr = _getNotificationType(data['type']);
+      debugPrint('FCM foreground: data=$data title=${notification.title}');
 
       // Build navigationArgs for price alerts so Notifications tab tap works
       Map<String, dynamic>? navigationArgs;
@@ -149,7 +148,7 @@ class FirebaseMessagingService extends GetxService {
         navigationArgs = {
           'tab': 2, // Spot tab
           'category': data['category'] ?? 'Non-Ferrous',
-          'city': data['city'] ?? '',
+          'city': cityForPriceAlert(data, notification.title),
         };
       }
 
@@ -158,6 +157,12 @@ class FirebaseMessagingService extends GetxService {
         'title': notification.title ?? 'Market Hub',
         'message': notification.body ?? '',
         'type': typeStr,
+        // The raw FCM type (e.g. 'hindi_news', 'circular') — kept separately
+        // from the collapsed `type` above, which groups several distinct
+        // sources under one NotificationType. Without this, a tap on this
+        // notification later from the in-app list has no way to tell which
+        // exact source screen it came from.
+        'fcmType': data['type'],
         'timestamp': DateTime.now().toIso8601String(),
         'isRead': false,
         'data': data,
@@ -180,163 +185,12 @@ class FirebaseMessagingService extends GetxService {
   }
 
   void _handleNotificationTap(RemoteMessage message) {
-    // Navigate based on notification data
-    final data = message.data;
-    final type = data['type'];
-
-    debugPrint('FCM: Handling notification tap - type: $type');
-
-    switch (type) {
-      case 'news':
-        // Navigate to Alerts tab (index 3) -> News sub-tab (index 0)
-        debugPrint('FCM: Opening news from notification');
-        Get.offAllNamed('/main');
-        // Small delay to ensure controllers are ready
-        Future.delayed(const Duration(milliseconds: 500), () {
-          try {
-            final navController = Get.find<NavigationController>();
-            navController.changePage(3); // Alerts Tab
-            
-            final alertsController = Get.find<AlertsController>();
-            alertsController.changeTab(0); // News Sub-tab (was 1, now 0 after Live Feed removed)
-          } catch (e) {
-            debugPrint('FCM Navigation Error: $e');
-          }
-        });
-        break;
-
-      case 'hindi_news':
-        // Navigate to Alerts tab (index 3) -> Hindi News sub-tab (index 1)
-        debugPrint('FCM: Opening hindi news from notification');
-        Get.offAllNamed('/main');
-        Future.delayed(const Duration(milliseconds: 500), () {
-          try {
-            final navController = Get.find<NavigationController>();
-            navController.changePage(3); // Alerts Tab
-            
-            final alertsController = Get.find<AlertsController>();
-            alertsController.changeTab(1); // Hindi News Sub-tab (was 2, now 1 after Live Feed removed)
-          } catch (e) {
-            debugPrint('FCM Navigation Error: $e');
-          }
-        });
-        break;
-
-      case 'circular':
-        // Navigate to Alerts tab (index 3) -> Circular sub-tab (index 2)
-        debugPrint('FCM: Opening circulars from notification');
-        Get.offAllNamed('/main');
-        Future.delayed(const Duration(milliseconds: 500), () {
-          try {
-            final navController = Get.find<NavigationController>();
-            navController.changePage(3); // Alerts Tab
-            
-            final alertsController = Get.find<AlertsController>();
-            alertsController.changeTab(2); // Circular Sub-tab (was 3, now 2 after Live Feed removed)
-          } catch (e) {
-            debugPrint('FCM Navigation Error: $e');
-          }
-        });
-        break;
-
-      case 'home_update':
-        // Navigate to Home tab (index 0)
-        debugPrint('FCM: Opening home updates from notification');
-        Get.offAllNamed('/main');
-        Future.delayed(const Duration(milliseconds: 500), () {
-          try {
-            final navController = Get.find<NavigationController>();
-            navController.changePage(0); // Home Tab
-          } catch (e) {
-            debugPrint('FCM Navigation Error: $e');
-          }
-        });
-        break;
-
-      case 'price_alert':
-        // Navigate to Spot tab (index 2) with correct category/city
-        debugPrint('FCM: Opening spot prices from price alert notification');
-        Get.offAllNamed('/main');
-        Future.delayed(const Duration(milliseconds: 500), () {
-          try {
-            final navController = Get.find<NavigationController>();
-            navController.changePage(2); // Spot Tab (index 2)
-
-            // Pre-select category and city if provided
-            if (Get.isRegistered<SpotPriceController>()) {
-              final spotController = Get.find<SpotPriceController>();
-              final category = data['category'] ?? 'Non-Ferrous';
-              final city = data['city'] ?? '';
-
-              spotController.selectedCategory.value = category;
-              if (city.isNotEmpty && category == 'Non-Ferrous') {
-                spotController.selectedNonFerrousCity.value = city.toUpperCase();
-              }
-            }
-          } catch (e) {
-            debugPrint('FCM Navigation Error: $e');
-          }
-        });
-        break;
-
-      case 'approval':
-        // Account approved notification - show message and go to login
-        debugPrint('FCM: Account status update notification');
-        Get.snackbar(
-          'Account Approved!',
-          'Your account has been approved. Please login to continue.',
-          snackPosition: SnackPosition.TOP,
-          duration: const Duration(seconds: 5),
-          backgroundColor: const Color(0xFF4CAF50),
-          colorText: const Color(0xFFFFFFFF),
-        );
-        Get.offAllNamed('/login');
-        break;
-
-      case 'forex_update':
-        // Navigate to Spot tab (index 2) with Forex category
-        debugPrint('FCM: Opening forex from notification');
-        Get.offAllNamed('/main');
-        Future.delayed(const Duration(milliseconds: 500), () {
-          try {
-            final navController = Get.find<NavigationController>();
-            navController.changePage(2); // Spot Tab
-            if (Get.isRegistered<SpotPriceController>()) {
-              final spotController = Get.find<SpotPriceController>();
-              spotController.selectedCategory.value = 'Forex';
-            }
-          } catch (e) {
-            debugPrint('FCM Navigation Error: $e');
-          }
-        });
-        break;
-
-      case 'futures_update':
-      case 'settlement_update':
-        // Navigate to Futures tab (index 1)
-        debugPrint('FCM: Opening futures from notification');
-        Get.offAllNamed('/main');
-        Future.delayed(const Duration(milliseconds: 500), () {
-          try {
-            final navController = Get.find<NavigationController>();
-            navController.changePage(1); // Futures Tab
-          } catch (e) {
-            debugPrint('FCM Navigation Error: $e');
-          }
-        });
-        break;
-
-      case 'subscription_update':
-        // Navigate directly to the subscription page — not the general notifications tab
-        debugPrint('FCM: Opening subscription page from notification');
-        Get.toNamed('/profile/subscription');
-        break;
-
-      default:
-        // For any other notification type, navigate to notifications page
-        debugPrint('FCM: Opening notifications page for type: $type');
-        Get.toNamed('/notifications');
-    }
+    debugPrint('FCM tap: data=${message.data} title=${message.notification?.title}');
+    navigateForNotificationType(
+      message.data['type'],
+      data: message.data,
+      title: message.notification?.title,
+    );
   }
 
   /// Toggle notifications

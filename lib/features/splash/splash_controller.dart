@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import '../../app/routes/app_routes.dart';
 import '../../core/storage/local_storage.dart';
+import '../../core/services/notification_navigation.dart';
 
 class SplashController extends GetxController {
   @override
@@ -33,6 +34,7 @@ class SplashController extends GetxController {
         Get.offAllNamed(AppRoutes.main);
       } else {
         debugPrint('SplashController: No user found, going to login');
+        clearPendingNotificationNavigation();
         Get.offAllNamed(AppRoutes.login);
       }
     } catch (e) {

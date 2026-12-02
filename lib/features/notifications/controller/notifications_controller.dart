@@ -1,10 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import '../../../data/models/notification/notification_model.dart';
 import '../../../core/services/admin_api_service.dart';
 import '../../../core/storage/local_storage.dart';
-import '../../navigation/controller/navigation_controller.dart';
-import '../../spot_price/controller/spot_price_controller.dart';
+import '../../../core/services/notification_navigation.dart';
 
 class NotificationsController extends GetxController {
   final RxList<NotificationModel> _notifications = <NotificationModel>[].obs;
@@ -72,6 +72,8 @@ class NotificationsController extends GetxController {
           timestamp: DateTime.tryParse(json['timestamp'] ?? '') ?? DateTime.now(),
           isRead: json['isRead'] ?? readIds.contains(id),
           navigationArgs: navigationArgs,
+          fcmType: json['fcmType'] as String? ??
+              (fcmData is Map ? fcmData['type']?.toString() : null),
         );
         if (!seenIds.contains(notification.id)) {
           seenIds.add(notification.id);
@@ -117,6 +119,7 @@ class NotificationsController extends GetxController {
               type: type,
               timestamp: DateTime.tryParse(json['createdAt'] ?? '') ?? DateTime.now(),
               isRead: readIds.contains(id),
+              fcmType: json['contentType'] as String?,
             ));
           }
         }
@@ -139,16 +142,21 @@ class NotificationsController extends GetxController {
               type = NotificationType.system;
           }
 
-          // data field may be a Map (already decoded) or a JSON string
+          // `data` is a Map for most types, but a price alert stores the LIST
+          // of changed prices ([{category, city, item, ...}, ...]). It may also
+          // arrive as a JSON string. The first change carries the same
+          // category/city the push itself deep-links to.
           Map<String, dynamic> dataMap = {};
-          final rawData = json['data'];
-          if (rawData is Map<String, dynamic>) {
-            dataMap = rawData;
-          } else if (rawData is String && rawData.isNotEmpty) {
+          dynamic rawData = json['data'];
+          if (rawData is String && rawData.isNotEmpty) {
             try {
-              final decoded = (rawData as dynamic);
-              if (decoded is Map) dataMap = Map<String, dynamic>.from(decoded);
+              rawData = jsonDecode(rawData);
             } catch (_) {}
+          }
+          if (rawData is Map) {
+            dataMap = Map<String, dynamic>.from(rawData);
+          } else if (rawData is List && rawData.isNotEmpty && rawData.first is Map) {
+            dataMap = Map<String, dynamic>.from(rawData.first as Map);
           }
 
           seenIds.add(id);
@@ -167,6 +175,7 @@ class NotificationsController extends GetxController {
                     'city': dataMap['city'] ?? '',
                   }
                 : null,
+            fcmType: json['type'] as String?,
           ));
         }
         debugPrint('Loaded ${serverNotifications.length} notifications from server API');
@@ -319,36 +328,15 @@ class NotificationsController extends GetxController {
     // Mark as read
     markAsRead(notification.id);
 
-    // Handle priceAlert navigation specially
-    if (notification.type == NotificationType.priceAlert) {
-      final args = notification.navigationArgs;
-      final category = args?['category']?.toString() ?? 'Non-Ferrous';
-      final city = args?['city']?.toString() ?? '';
-
-      try {
-        final navController = Get.find<NavigationController>();
-        navController.changePage(2); // Spot Tab (index 2)
-
-        if (Get.isRegistered<SpotPriceController>()) {
-          final spotController = Get.find<SpotPriceController>();
-          spotController.selectedCategory.value = category;
-          if (city.isNotEmpty && category == 'Non-Ferrous') {
-            spotController.selectedNonFerrousCity.value = city.toUpperCase();
-          }
-        }
-      } catch (e) {
-        debugPrint('Notification tap navigation error: $e');
-      }
-      return;
-    }
-
-    // Navigate if route is provided
-    if (notification.navigationRoute != null) {
-      Get.toNamed(
-        notification.navigationRoute!,
-        arguments: notification.navigationArgs,
-      );
-    }
+    // Route by the notification's real source (news vs hindi_news vs
+    // circular vs home_update vs price_alert, etc.) using the same logic
+    // a tap on the actual push notification uses — see fcmType's own doc
+    // comment for why `notification.type` alone isn't enough here.
+    navigateForNotificationType(
+      notification.fcmType,
+      data: notification.navigationArgs,
+      title: notification.title,
+    );
   }
 
   void refreshNotifications() {

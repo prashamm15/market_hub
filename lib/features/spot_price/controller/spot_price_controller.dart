@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import '../../../core/network/api_client.dart';
@@ -86,6 +87,9 @@ class SpotPriceController extends GetxController {
       _priceSnapshot.assignAll(Map<String, String>.from(cachedSnapshot));
     }
     
+    final cachedLocal = LocalStorage.getCachedData('spot_local_detected');
+    if (cachedLocal is List) _localDetected.addAll(cachedLocal.map((e) => e.toString()));
+
     final cachedTimestamps = LocalStorage.getCachedData('spot_item_timestamps');
     if (cachedTimestamps != null && cachedTimestamps is Map) {
       cachedTimestamps.forEach((key, value) {
@@ -97,6 +101,68 @@ class SpotPriceController extends GetxController {
     }
   }
 
+  // Keys whose "Updated" time this device witnessed itself (a price changed
+  // while the app was polling). Everything else takes the server's recorded
+  // change time, so a fresh install shows when a price really changed.
+  final Set<String> _localDetected = {};
+  final Map<String, DateTime> _serverChangedAt = {};
+  DateTime? _serverChangedAtFetchedAt;
+
+  static String _normKey(String s) =>
+      s.toUpperCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  DateTime? _serverTime(String sheet, String serverKey) =>
+      _serverChangedAt['$sheet|${_normKey(serverKey)}'];
+
+  /// Pulls spot_changed_at.php (at most once a minute). Failure is harmless:
+  /// stamps then fall back to the row's own date, as before.
+  Future<void> _loadServerChangedAt() async {
+    final last = _serverChangedAtFetchedAt;
+    if (last != null && DateTime.now().difference(last) < const Duration(seconds: 60)) return;
+    _serverChangedAtFetchedAt = DateTime.now();
+    try {
+      final res = await Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 6),
+      )).get('${ApiConstants.adminBaseUrl}${ApiConstants.adminSpotChangedAt}');
+      final data = res.data;
+      if (data is! Map || data['sheets'] is! Map) return;
+      (data['sheets'] as Map).forEach((sheet, prices) {
+        if (prices is! Map) return;
+        prices.forEach((k, v) {
+          final dt = DateTime.tryParse(v.toString())?.toLocal();
+          if (dt != null) _serverChangedAt['$sheet|${_normKey(k.toString())}'] = dt;
+        });
+      });
+    } catch (e) {
+      debugPrint('Spot changed-at fetch failed: $e');
+    }
+  }
+
+  /// Decides and records the "Updated" time for one price.
+  void _stampItem(String key, String priceStr, DateTime now, {DateTime? server, DateTime? own}) {
+    final hadSnapshot = _priceSnapshot.containsKey(key);
+    if (_priceSnapshot[key] != priceStr) {
+      _priceSnapshot[key] = priceStr;
+      if (hadSnapshot) {
+        final prev = itemLastUpdated[key];
+        if (server != null && !server.isAfter(now) && (prev == null || server.isAfter(prev))) {
+          itemLastUpdated[key] = server;
+          _localDetected.remove(key);
+        } else {
+          itemLastUpdated[key] = now;
+          _localDetected.add(key);
+        }
+      } else {
+        itemLastUpdated[key] = server ?? own ?? now;
+      }
+    } else if (!itemLastUpdated.containsKey(key)) {
+      itemLastUpdated[key] = server ?? own ?? now;
+    } else if (server != null && !_localDetected.contains(key)) {
+      itemLastUpdated[key] = server;
+    }
+  }
+
   void _savePersistedCache() {
     LocalStorage.cacheData('spot_price_snapshot', _priceSnapshot);
     final timestampStrings = {};
@@ -104,6 +170,7 @@ class SpotPriceController extends GetxController {
       timestampStrings[key] = value.toIso8601String();
     });
     LocalStorage.cacheData('spot_item_timestamps', timestampStrings);
+    LocalStorage.cacheData('spot_local_detected', _localDetected.toList());
   }
 
   final tabs = ['Base Metal', 'BME'];
@@ -159,24 +226,29 @@ class SpotPriceController extends GetxController {
     if (_sheetsService != null && category.isNotEmpty) {
       final prices = _sheetsService!.ferrousPrices[category] ?? [];
       ferrousPrices.assignAll(prices);
-      
-      // Track changes using true server timestamps where available
+
+      // Track changes per item. The sheet's own "_timestamps" tab cannot be
+      // trusted as a source of truth here (its sheet-name keys don't match
+      // what this app looks up, and its header row is frequently polluted —
+      // see 2026-11-30 investigation), so:
+      //  - a genuinely detected price change is stamped with the moment we
+      //    noticed it (accurate to within one poll interval), and
+      //  - an item seen for the first time (no prior snapshot at all, e.g.
+      //    right after login) uses that row's own parsed date from the
+      //    sheet instead of claiming it changed "just now".
       final now = DateTime.now();
-      final serverTime = _sheetsService!.sheetTimestamps['Iron & Steel'] ?? 
-                         _sheetsService!.globalLastUpdated ?? now;
-                         
       final currentKeys = <String>{};
       for (final p in prices) {
         final key = 'Ferrous|${p.category}|${p.city}';
         currentKeys.add(key);
-        final priceStr = p.price.toString();
-        if (_priceSnapshot[key] != priceStr) {
-          _priceSnapshot[key] = priceStr;
-          itemLastUpdated[key] = serverTime;
-        } else if (!itemLastUpdated.containsKey(key)) {
-          // If no change detected but we don't have a time, use server time
-          itemLastUpdated[key] = serverTime;
-        }
+        _stampItem(
+          key,
+          p.price.toString(),
+          now,
+          server: _serverTime('ferrous', '${p.city}|${p.category}') ??
+              _serverTime('ferrous', '${p.category}|${p.city}'),
+          own: p.lastUpdated,
+        );
       }
       // Cleanup stale keys so if a cell is blanked and re-entered, it registers as a change
       _priceSnapshot.removeWhere((key, value) => key.startsWith('Ferrous|') && !currentKeys.contains(key));
@@ -188,23 +260,15 @@ class SpotPriceController extends GetxController {
     if (_sheetsService != null && category.isNotEmpty) {
       final prices = _sheetsService!.minorPrices[category] ?? [];
       minorPrices.assignAll(prices);
-      
-      // Track changes using true server timestamps where available
+
+      // See the comment in _updateFerrousPrices: a detected change is
+      // stamped "now", a first-ever sighting uses the row's own date.
       final now = DateTime.now();
-      final serverTime = _sheetsService!.sheetTimestamps['Minor and Ferro'] ?? 
-                         _sheetsService!.globalLastUpdated ?? now;
-                         
       final currentKeys = <String>{};
       for (final p in prices) {
         final key = 'Minor|${p.category}|${p.item}|${p.quality}';
         currentKeys.add(key);
-        final priceStr = p.price;
-        if (_priceSnapshot[key] != priceStr) {
-          _priceSnapshot[key] = priceStr;
-          itemLastUpdated[key] = serverTime;
-        } else if (!itemLastUpdated.containsKey(key)) {
-          itemLastUpdated[key] = serverTime;
-        }
+        _stampItem(key, p.price, now, own: p.parsedDate);
       }
       // Cleanup stale keys
       _priceSnapshot.removeWhere((key, value) => key.startsWith('Minor|') && !currentKeys.contains(key));
@@ -282,6 +346,14 @@ class SpotPriceController extends GetxController {
 
       // Wait for sheets to be loaded
       await _sheetsService!.initialize();
+      // Server change times: fetched without holding up the sheets, then the
+      // Steel/Minor stamps are redone once they arrive.
+      unawaited(_loadServerChangedAt().then((_) {
+        if (_serverChangedAt.isNotEmpty) {
+          _updateFerrousPrices(selectedFerrousSubCategory.value);
+          _updateMinorPrices(selectedMinorSubCategory.value);
+        }
+      }));
 
       // Parse the spot bulletin from DELHI sheet
       final bulletin = await _sheetsService!.parseSpotBulletin(sheetName: 'DELHI');
@@ -331,13 +403,14 @@ class SpotPriceController extends GetxController {
       debugPrint('Error loading Non-Ferrous data: $e');
     }
 
-    // Update Non-Ferrous timestamps
+    await _loadServerChangedAt();
+
+    // Update Non-Ferrous timestamps. See the comment in _updateFerrousPrices:
+    // a detected change is stamped "now", a first-ever sighting uses the
+    // row's own date rather than the unreliable "_timestamps" sheet.
     final nfData = nonFerrousData.value;
     if (nfData != null) {
       final now = DateTime.now();
-      final serverTime = _sheetsService!.sheetTimestamps['COPY'] ?? 
-                         _sheetsService!.globalLastUpdated ?? now;
-                         
       final currentKeys = <String>{};
       for (final city in nfData.cities) {
         for (final section in city.sections) {
@@ -346,16 +419,17 @@ class SpotPriceController extends GetxController {
             final key = 'NonFerrous|${section.sectionName}|${item.name}|${city.cityName}';
             currentKeys.add(key);
             final priceStr = item.displayPrice1 + (item.price2 != null ? item.displayPrice2 : '');
-            if (_priceSnapshot[key] != priceStr) {
-              _priceSnapshot[key] = priceStr;
-              itemLastUpdated[key] = serverTime;
-            } else if (!itemLastUpdated.containsKey(key)) {
-              itemLastUpdated[key] = serverTime;
-            }
+            _stampItem(
+              key,
+              priceStr,
+              now,
+              server: _serverTime('non_ferrous', '${city.cityName}|${section.sectionName} ${item.name}'),
+              own: item.lastUpdated,
+            );
           }
         }
       }
-      
+
       // Also check delhi-only sections
       for (final section in nfData.delhiSections) {
         for (final item in section.items) {
@@ -363,12 +437,13 @@ class SpotPriceController extends GetxController {
           final key = 'NonFerrous|${section.sectionName}|${item.name}|DELHI';
           currentKeys.add(key);
           final priceStr = item.displayPrice1 + (item.price2 != null ? item.displayPrice2 : '');
-          if (_priceSnapshot[key] != priceStr) {
-            _priceSnapshot[key] = priceStr;
-            itemLastUpdated[key] = serverTime;
-          } else if (!itemLastUpdated.containsKey(key)) {
-            itemLastUpdated[key] = serverTime;
-          }
+          _stampItem(
+            key,
+            priceStr,
+            now,
+            server: _serverTime('non_ferrous', 'DELHI|${section.sectionName} ${item.name}'),
+            own: item.lastUpdated,
+          );
         }
       }
       

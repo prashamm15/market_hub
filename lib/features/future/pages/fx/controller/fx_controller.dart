@@ -1,8 +1,8 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import '../../../../../core/services/watchlist_service.dart';
-import '../../../../../core/services/scraper/trading_economics_scraper_service.dart';
+import '../../../../../core/services/scraper/fx_rates_scraper_service.dart';
 import '../../../../../data/models/watchlist/watchlist_item_model.dart';
 import '../../../../../core/utils/helpers.dart';
 
@@ -28,7 +28,7 @@ class FxController extends GetxController {
   ];
 
   WatchlistService? _watchlistService;
-  TradingEconomicsScraperService? _scraper;
+  FxRatesScraperService? _scraper;
   Timer? _refreshTimer;
 
   @override
@@ -54,9 +54,9 @@ class FxController extends GetxController {
       debugPrint('WatchlistService not found: $e');
     }
     try {
-      _scraper = TradingEconomicsScraperService();
+      _scraper = FxRatesScraperService();
     } catch (e) {
-      debugPrint('TradingEconomicsScraperService error $e');
+      debugPrint('FxRatesScraperService error $e');
     }
   }
 
@@ -114,8 +114,8 @@ class FxController extends GetxController {
                   bidPrice: null,
                   askPrice: null,
                   rate: match.price,
-                  high: null,
-                  low: null,
+                  high: match.high == 0 ? null : match.high,
+                  low: match.low == 0 ? null : match.low,
                   prevHigh: null,
                   prevLow: null,
                   change: match.change,
@@ -125,7 +125,7 @@ class FxController extends GetxController {
                 );
               }
             }
-            dataSource.value = 'TradingEconomics.com';
+            dataSource.value = 'Moneycontrol / Yahoo Finance';
           } else {
             // If scraper succeeds but returns empty (rare), we keep existing data but update status
             dataSource.value = 'Data Unavailable';
