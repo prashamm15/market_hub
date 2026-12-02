@@ -1087,6 +1087,13 @@ class GoogleSheetsService extends GetxService {
     }
   }
 
+  /// Test hook: parse a Steel sheet export and return what the app would show.
+  @visibleForTesting
+  Map<String, List<FerrousPriceModel>> parseFerrousCsvForTest(String csvData) {
+    _parseFerrousSheet(csvData);
+    return Map.of(ferrousPrices);
+  }
+
   void _parseFerrousSheet(String csvData) {
     debugPrint('=== PARSING FERROUS SHEET ===');
     final sheet = _parseCsvToSheetData('Ferrous', csvData);
@@ -1843,6 +1850,14 @@ class GoogleSheetsService extends GetxService {
     }
   }
 
+  /// A date typed into a sheet cell: 26-03-2026, 26/3/26, 26.03.2026 and, since the sheet
+  /// switched to it, with a month name: 2-Dec-2026, 02 December 2026.
+  static final RegExp _sheetDatePattern =
+      RegExp(r'\d{1,2}[-./\\ ](?:\d{1,2}|[A-Za-z]{3,9})[-./\\ ,]+\d{2,4}');
+
+  @visibleForTesting
+  static String? findSheetDate(String cell) => _sheetDatePattern.firstMatch(cell)?.group(0);
+
   void _parseLmeWarehouseData(SheetData sheet) {
       // Parse left side (Cols A-L, indices 0-11)
       final data = <LmeWarehouseModel>[];
@@ -1851,7 +1866,6 @@ class GoogleSheetsService extends GetxService {
       // User confirmed: "in warehouse the k and l column one is the date, the n column date is for settlement"
       // Column K = index 10, Column L = index 11
       String? foundDate;
-      final datePattern = RegExp(r'\d{1,2}[-./\\]\d{1,2}[-./\\]\d{2,4}');
       
       for (int i = 0; i < sheet.rows.length && i < 5; i++) {
         final row = sheet.rows[i];
@@ -1861,9 +1875,9 @@ class GoogleSheetsService extends GetxService {
         for (final j in indicesToCheck) {
           if (j < row.length) {
             final cell = row[j].trim();
-            final match = datePattern.firstMatch(cell);
+            final match = findSheetDate(cell);
             if (match != null) {
-              foundDate = match.group(0) ?? cell;
+              foundDate = match;
               break;
             }
           }

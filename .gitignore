@@ -63,4 +63,7 @@ android/key.properties
 # Server runtime data written by the spot price monitor
 admin/api/spot_cache*.json
 admin/api/spot_changed_at.json
-admin/api/spot_changed_at.json.tmp
+admin/api/spot_price_times.json
+admin/api/spot_price_snapshot.json
+admin/api/spot_tracker.lock
+admin/api/*.tmp

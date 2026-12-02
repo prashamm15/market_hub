@@ -107,19 +107,34 @@ class SpotPriceController extends GetxController {
   final Set<String> _localDetected = {};
   final Map<String, DateTime> _serverChangedAt = {};
   DateTime? _serverChangedAtFetchedAt;
+  Future<void>? _serverChangedAtInFlight;
 
   static String _normKey(String s) =>
       s.toUpperCase().replaceAll(RegExp(r'\s+'), ' ').trim();
 
+  /// Keys are "CITY|Section|Item" (Non-Ferrous) and "CATEGORY|City" (Steel); the server builds
+  /// them with a PHP port of this app's own parsers (admin/api/spot_change_tracker.php).
   DateTime? _serverTime(String sheet, String serverKey) =>
       _serverChangedAt['$sheet|${_normKey(serverKey)}'];
 
   /// Pulls spot_changed_at.php (at most once a minute). Failure is harmless:
   /// stamps then fall back to the row's own date, as before.
-  Future<void> _loadServerChangedAt() async {
+  Future<void> _loadServerChangedAt() {
+    // Callers arriving while a fetch is in flight wait for that same fetch, so the
+    // first stamping of a fresh install never runs before the server times are in.
+    final inFlight = _serverChangedAtInFlight;
+    if (inFlight != null) return inFlight;
     final last = _serverChangedAtFetchedAt;
-    if (last != null && DateTime.now().difference(last) < const Duration(seconds: 60)) return;
+    if (last != null && DateTime.now().difference(last) < const Duration(seconds: 60)) {
+      return Future.value();
+    }
     _serverChangedAtFetchedAt = DateTime.now();
+    final f = _fetchServerChangedAt().whenComplete(() => _serverChangedAtInFlight = null);
+    _serverChangedAtInFlight = f;
+    return f;
+  }
+
+  Future<void> _fetchServerChangedAt() async {
     try {
       final res = await Dio(BaseOptions(
         connectTimeout: const Duration(seconds: 6),
@@ -245,8 +260,7 @@ class SpotPriceController extends GetxController {
           key,
           p.price.toString(),
           now,
-          server: _serverTime('ferrous', '${p.city}|${p.category}') ??
-              _serverTime('ferrous', '${p.category}|${p.city}'),
+          server: _serverTime('ferrous', '${p.category}|${p.city}'),
           own: p.lastUpdated,
         );
       }
@@ -423,7 +437,7 @@ class SpotPriceController extends GetxController {
               key,
               priceStr,
               now,
-              server: _serverTime('non_ferrous', '${city.cityName}|${section.sectionName} ${item.name}'),
+              server: _serverTime('non_ferrous', '${city.cityName}|${section.sectionName}|${item.name}'),
               own: item.lastUpdated,
             );
           }
@@ -441,7 +455,7 @@ class SpotPriceController extends GetxController {
             key,
             priceStr,
             now,
-            server: _serverTime('non_ferrous', 'DELHI|${section.sectionName} ${item.name}'),
+            server: _serverTime('non_ferrous', 'DELHI|${section.sectionName}|${item.name}'),
             own: item.lastUpdated,
           );
         }

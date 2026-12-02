@@ -1,0 +1,2 @@
+# Keep the sheet fixtures byte-for-byte: Google exports CRLF and the parsers depend on it.
+test/fixtures/*.csv -text

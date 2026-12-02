@@ -89,8 +89,8 @@ Generate a secret: `php -r "echo bin2hex(random_bytes(24));"`
 ### 3.3 Upload
 
 Upload the contents of `admin/` to `market_hub/` on the server (File Manager or FTP), plus your two config files from
-3.2. Make sure the PHP user can **write** to `uploads/` and to `api/` (the monitor writes `spot_cache.json`,
-`spot_changed_at.json` and `spot_monitor.log` there).
+3.2. Make sure the PHP user can **write** to `uploads/` and to `api/` (the monitor and tracker write `spot_cache.json`,
+`spot_price_times.json`, `spot_price_snapshot.json`, `spot_tracker.lock` and `spot_monitor.log` there).
 
 **Important:** those runtime files must not be downloadable. Put this in `market_hub/api/.htaccess` (LiteSpeed and
 Apache both honour it):
@@ -123,7 +123,7 @@ the `settings` table (Admin panel → Settings).
 | `admin/index.php`, `pages/` | Admin panel: users and plan approval, news (English / Hindi), circulars, home updates, ads, feedback, settings. |
 | `admin/api/config.php` | Shared helpers: DB access, auth, FCM sending (`send_push_to_all`, `send_content_notification`). |
 | `admin/api/spot_price_monitor.php` | Receives sheet data, diffs it against `spot_cache.json`, sends push notifications, records change times. |
-| `admin/api/spot_change_tracker.php`, `spot_changed_at.php` | Remember **when each price last changed** (`spot_changed_at.json`) and serve it to the app. |
+| `admin/api/spot_change_tracker.php`, `spot_changed_at.php` | Remember **when each price last changed** and serve it to the app. The tracker downloads the same public CSV the app reads and builds its keys with a PHP port of the app's own parsers (the webhook's CSV is shaped differently and cannot be matched). Refreshed on every sheet edit and at most every 20 s when the app asks. Output: `spot_price_times.json`. |
 | `admin/api/market_proxy.php` | Fallback: fetches fx678.com pages on the server for phones that cannot reach them. Allow-listed exchanges only, cached for a few seconds. |
 | `admin/api/fcm_status.php` | Diagnostic page: `…/fcm_status.php?key=<cron secret>`. `&fix=1&test=1` clears the cached token and sends a test push. Linked from Admin panel → Settings. |
 | `admin/includes/cron_secret.php` | Reads the cron secret from `secrets.php` or the environment. |
@@ -325,14 +325,25 @@ secrets, and `git log` still shows them, so changing the files is not enough: **
 | Admin panel shows a blank page / HTTP 500 | Wrong database credentials in `config/database.php`, or the user lacks privileges. |
 | App says "Something went wrong" at login | `adminBaseUrl` wrong, server unreachable, or database error. Open `…/api/login.php` in a browser to see the raw response. |
 | London / China show **N/A** | The phone cannot reach fx678.com **and** the fallback is missing: confirm `api/market_proxy.php?exchange=LME` returns a page on your server. |
-| Spot rows say "Updated … (Just now)" for everything | `api/spot_changed_at.php` is missing on the server, or the monitor hook (below) is not installed. |
+| Spot rows say "Updated … (Just now)" or the time the app was opened | `api/spot_changed_at.php` / `spot_change_tracker.php` missing on the server, the server cannot download the Google Sheets (open `…/api/spot_changed_at.php` and check that it lists keys), or the key format drifted between app and server (run the three checks in the next section). |
 | Adding news takes a long time | Normal on a host without `litespeed_finish_request` / `fastcgi_finish_request`; the push fan-out runs inline. |
 | `flutter build` complains about Gradle | Section 6.2, Gradle version. |
 | `flutter build apk --release` stops with "key.properties was not found" | Section 6.2, Signing. |
 
 **Change-time tracking needs one line in the monitor.** `spot_price_monitor.php` calls `spot_track_changes()` from
-`spot_change_tracker.php` just before it saves its cache. It is already in this repository's copy; the block is
-labelled "Record when each price last changed". If you ever replace the monitor with an older copy, put it back.
+`spot_change_tracker.php` just before it saves its cache; that makes every sheet edit refresh the times at once. It is
+already in this repository's copy; the block is labelled "Record when each price last changed". If you ever replace
+the monitor with an older copy, put it back (without it, times still refresh whenever the app asks, at most every 20 s).
+
+**Keep the two parsers in step.** The app finds a price's change time by a key such as `DELHI|Copper|Scrap (ARM)`
+(Steel: `INGOT|Raipur`). The key is built by the app's Dart parsers and, on the server, by their PHP port in
+`spot_change_tracker.php`. If you change how either sheet is parsed, change both, then run:
+
+```bash
+php admin/tests/check_spot_keys.php     # PHP side vs test/fixtures
+php admin/tests/check_spot_tracker.php  # change-detection behaviour
+flutter test test/spot_change_keys_test.dart   # Dart side vs the same fixtures
+```
 
 ---
 
@@ -340,7 +351,7 @@ labelled "Record when each price last changed". If you ever replace the monitor 
 
 * iOS push notifications are not configured (4.4).
 * The hard-coded lockdown administrator (6.4).
-* Only the Non-Ferrous and App-Update sheets feed `spot_changed_at.json`; Steel and Minor rows show the date from
-  their own sheet.
+* Change times are tracked for Non-Ferrous and Steel. Minor & Ferro rows show the date from their own sheet.
+* The very first run only knows when it first saw each price, so every row shows that time until it actually changes.
 * `Doc/` and some code comments still mention the old server address; the real address is whatever you set in
   `ApiConstants.adminBaseUrl`.
