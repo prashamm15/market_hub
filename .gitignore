@@ -66,4 +66,5 @@ admin/api/spot_changed_at.json
 admin/api/spot_price_times.json
 admin/api/spot_price_snapshot.json
 admin/api/spot_tracker.lock
+admin/api/spot_monitor.lock
 admin/api/*.tmp

@@ -6,8 +6,9 @@ import 'fx678_scraper_service.dart';
 
 class JijinhaoScraperService extends GetxService {
   final Dio _dio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 15),
-    receiveTimeout: const Duration(seconds: 15),
+    // Short, so that when this source is slow the Sina / fx678 fallback gets its turn quickly.
+    connectTimeout: const Duration(seconds: 6),
+    receiveTimeout: const Duration(seconds: 8),
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       'Referer': 'https://www.quheqihuo.com/',

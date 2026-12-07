@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,6 +21,8 @@ http.Response _page(String html, [int status = 200]) => http.Response.bytes(
     );
 
 void main() {
+  setUp(FX678ScraperService.resetRoutePreference);
+
   // The scraper remembers which route worked; a fresh exchange name per test
   // keeps the tests independent of each other.
   test('uses fx678 directly when the phone can reach it', () async {
@@ -88,5 +91,43 @@ void main() {
     );
 
     expect(result, isEmpty);
+  });
+
+  test('does not wait for a hanging fx678 before using our server', () async {
+    // The phone's connection to fx678 never answers. The old code waited for the whole direct
+    // timeout (8 s) before it even tried the server; now the server route starts after 2.5 s.
+    final client = MockClient((req) async {
+      if (req.url.host == 'quote.fx678.com') {
+        await Completer<void>().future; // never completes
+      }
+      return _page(_lmeHtml);
+    });
+
+    final watch = Stopwatch()..start();
+    final result = await http.runWithClient(
+      () => FX678ScraperService().fetchLME(),
+      () => client,
+    );
+    watch.stop();
+
+    expect(result.map((m) => m.symbol), containsAll(['CU', 'AL']));
+    expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+  });
+
+  test('does not call our server at all when fx678 answers quickly', () async {
+    final hosts = <String>[];
+    final client = MockClient((req) async {
+      hosts.add(req.url.host);
+      return _page(_lmeHtml);
+    });
+
+    await http.runWithClient(
+      () => FX678ScraperService().fetchLME(),
+      () => client,
+    );
+    // Give the delayed second route time to start if it were going to.
+    await Future<void>.delayed(const Duration(seconds: 3));
+
+    expect(hosts, ['quote.fx678.com']);
   });
 }

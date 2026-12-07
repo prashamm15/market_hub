@@ -1,4 +1,6 @@
-﻿import 'package:html/parser.dart' as parser;
+﻿import 'dart:async';
+
+import 'package:html/parser.dart' as parser;
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import '../../constants/api_constants.dart';
@@ -20,9 +22,14 @@ class FX678ScraperService {
 
   /// Fetch and parse SHFE Data (SHFE exchange products)
   Future<List<ScrapedMetal>> fetchSHFE() async {
-    final shfeList = await _fetchAndParse('SHFE', _shfeMapping);
-    // Also fetch CZCE for Ferro Silicon and Ferro Manganese Silicon (those are CZCE products)
-    final czceList = await _fetchAndParse('CZCE', _czceMapping);
+    // Also fetch CZCE for Ferro Silicon and Ferro Manganese Silicon (those are CZCE products).
+    // Both pages are requested together; fetching them one after the other doubled the wait.
+    final results = await Future.wait([
+      _fetchAndParse('SHFE', _shfeMapping),
+      _fetchAndParse('CZCE', _czceMapping),
+    ]);
+    final shfeList = results[0];
+    final czceList = results[1];
     
     final unique = <String, ScrapedMetal>{};
     for (final item in [...shfeList, ...czceList]) {
@@ -38,8 +45,12 @@ class FX678ScraperService {
     if (sinaList.isNotEmpty) return sinaList;
 
     // Fallback to FX678 pages
-    final list1 = await _fetchAndParse('COMEX', _comexMapping);
-    final list2 = await _fetchAndParse('WGJS', _comexMapping);
+    final pages = await Future.wait([
+      _fetchAndParse('COMEX', _comexMapping),
+      _fetchAndParse('WGJS', _comexMapping),
+    ]);
+    final list1 = pages[0];
+    final list2 = pages[1];
 
     final unique = <String, ScrapedMetal>{};
     for (final item in [...list1, ...list2]) {
@@ -56,7 +67,7 @@ class FX678ScraperService {
       final response = await http.get(url, headers: {
         'Referer': 'https://finance.sina.com.cn/',
         'User-Agent': 'Mozilla/5.0',
-      });
+      }).timeout(const Duration(seconds: 6));
 
       if (response.statusCode == 200) {
         final lines = response.body.split('\n');
@@ -85,7 +96,8 @@ class FX678ScraperService {
 
       // Fallback: fx678 DXY page
       final fxUrl = Uri.parse('https://quote.fx678.com/symbol/USDX');
-      final fxResponse = await http.get(fxUrl, headers: _headers);
+      final fxResponse =
+          await http.get(fxUrl, headers: _headers).timeout(const Duration(seconds: 8));
       if (fxResponse.statusCode == 200) {
         final doc = parser.parse(fxResponse.body);
         final priceEl = doc.querySelector('.quote_price') ??
@@ -123,7 +135,7 @@ class FX678ScraperService {
       final response = await http.get(url, headers: {
         'Referer': 'https://finance.sina.com.cn/',
         'User-Agent': 'Mozilla/5.0',
-      });
+      }).timeout(const Duration(seconds: 6));
 
       if (response.statusCode != 200) return [];
 
@@ -215,6 +227,9 @@ class FX678ScraperService {
   // remembered as the preferred route for a while so polls stay fast.
   static final Map<String, DateTime> _proxyPreferredUntil = {};
 
+  @visibleForTesting
+  static void resetRoutePreference() => _proxyPreferredUntil.clear();
+
   Future<String?> _getBody(Uri url, Duration timeout) async {
     try {
       final response =
@@ -230,32 +245,65 @@ class FX678ScraperService {
     }
   }
 
+  /// Gets the prices from fx678.com directly or through our own server, whichever answers first.
+  ///
+  /// The preferred route starts at once. The other one starts after 2.5 s, or sooner if the first
+  /// has already failed, so a phone that cannot reach fx678.com is no longer made to wait for
+  /// the direct attempt to time out before the server route is even tried.
   Future<List<ScrapedMetal>> _fetchAndParse(
-      String exchange, Map<String, String> nameMapping) async {
+      String exchange, Map<String, String> nameMapping) {
     final direct = Uri.parse('$_baseUrl/$exchange');
     final proxy = Uri.parse(
         '${ApiConstants.adminBaseUrl}market_proxy.php?exchange=$exchange');
 
     final proxyFirst =
         (_proxyPreferredUntil[exchange]?.isAfter(DateTime.now()) ?? false);
-    final routes = proxyFirst ? [proxy, direct] : [direct, proxy];
+    final first = proxyFirst ? proxy : direct;
+    final second = proxyFirst ? direct : proxy;
 
-    for (final route in routes) {
-      final isProxy = identical(route, proxy);
-      final body = await _getBody(
-          route, isProxy ? const Duration(seconds: 15) : const Duration(seconds: 8));
-      if (body == null) continue;
-      final metals = _parseExchange(body, exchange, nameMapping);
-      if (metals.isEmpty) continue;
-      if (isProxy) {
-        _proxyPreferredUntil[exchange] =
-            DateTime.now().add(const Duration(minutes: 10));
-      } else {
-        _proxyPreferredUntil.remove(exchange);
-      }
-      return metals;
+    final result = Completer<List<ScrapedMetal>>();
+    var finished = 0;
+    var secondStarted = false;
+
+    late Future<void> Function(Uri) attempt;
+
+    void startSecond() {
+      if (secondStarted || result.isCompleted) return;
+      secondStarted = true;
+      attempt(second);
     }
-    return [];
+
+    void settle(Uri route, List<ScrapedMetal> metals) {
+      if (result.isCompleted) return;
+      finished++;
+      if (metals.isNotEmpty) {
+        if (identical(route, proxy)) {
+          _proxyPreferredUntil[exchange] =
+              DateTime.now().add(const Duration(minutes: 10));
+        } else {
+          _proxyPreferredUntil.remove(exchange);
+        }
+        result.complete(metals);
+      } else if (!secondStarted) {
+        startSecond();
+      } else if (finished >= 2) {
+        result.complete(const []);
+      }
+    }
+
+    attempt = (Uri route) async {
+      final body = await _getBody(
+          route,
+          identical(route, proxy)
+              ? const Duration(seconds: 12)
+              : const Duration(seconds: 10));
+      settle(route,
+          body == null ? const [] : _parseExchange(body, exchange, nameMapping));
+    };
+
+    attempt(first);
+    Timer(const Duration(milliseconds: 2500), startSecond);
+    return result.future;
   }
 
   List<ScrapedMetal> _parseExchange(

@@ -66,19 +66,17 @@ function onSheetEdit(e) {
     // ────────────────────────────────────────────────────────
 
     // ─── 2. Instant Webhook Push for Prices ───
-    // If we just edited Hindi News (ALL_INDIA_MSG), we don't need to push prices
-    // NOTE: "FOR APP" is the non-ferrous price sheet and MUST trigger notifications
-    if (editedSheetName === "ALL_INDIA_MSG") {
-      return; // App will detect news change via _timestamps above
-    }
+    // NOTE: "FOR APP" is the non-ferrous price sheet and MUST trigger notifications.
+    // The other tabs of that spreadsheet (DELHI, COPY, Other Rate, ALL INDIA MSG ...) are where the
+    // rates are typed; FOR APP is filled from them by formulas, and formula changes do not fire this
+    // trigger. So an edit on any of those tabs sends the FOR APP tab, not the tab that was edited.
+    // (Sending the edited tab itself used to make the server read it with the FOR APP layout and
+    // report wrong "Delhi" changes.)
 
     // Wait for Sheets to finish recalculating formulas before reading values
     // (Google Sheets has a ~3s sync delay after edits; without this sleep we
     //  capture the old formula results and detect no price change)
     Utilities.sleep(3000);
-
-    // Grab the LIVE data array from the EDITED sheet instantly
-    var gridData = editedSheet.getDataRange().getValues();
 
     // Map sheet names to the types expected by spot_price_monitor.php
     var sheetTypeMap = {
@@ -88,31 +86,38 @@ function onSheetEdit(e) {
       "Steel": "key_value"
     };
 
-    var sheetType = sheetTypeMap[editedSheetName] || "non_ferrous";
+    var sheetType = sheetTypeMap[editedSheetName];
+    var dataSheet = editedSheet;
+    if (!sheetType) {
+      // Not a price tab. If this spreadsheet has the FOR APP tab, its prices are fed from the edited
+      // tab, so send that; otherwise there is nothing to push.
+      dataSheet = ss.getSheetByName("FOR APP");
+      if (!dataSheet) return;
+      sheetType = "non_ferrous";
+    }
+
+    // Grab the LIVE data array (after the recalculation wait above)
+    var gridData = dataSheet.getDataRange().getValues();
 
     // For non_ferrous sheet: detect which city was edited so PHP can filter
     // changes to only that city (prevents formula-cascaded changes in other cities
     // from appearing in the notification, e.g. Delhi edit showing Chennai rates).
     var filterCity = '';
-    if (sheetType === 'non_ferrous' && e.range) {
+    // Only when FOR APP itself was edited: then the edited column tells us the city. Each city is a
+    // block of three columns (name, price 1, price 2).
+    if (sheetType === 'non_ferrous' && editedSheetName === 'FOR APP' && e.range) {
       var editedCol = e.range.columnStart - 1; // convert to 0-indexed
-      var colCityMap = {
-        0: 'DELHI',      1: 'DELHI',
-        4: 'MUMBAI',     5: 'MUMBAI',
-        7: 'HYDERABAD',  8: 'HYDERABAD',
-        10: 'AHMEDABAD', 11: 'AHMEDABAD',
-        13: 'PUNE',      14: 'PUNE',
-        16: 'CHENNAI',   17: 'CHENNAI',
-        19: 'JODHPUR',   20: 'JODHPUR',
-        22: 'KOLKATA',   23: 'KOLKATA',
-        25: 'JAMNAGAR',  26: 'JAMNAGAR',
-        28: 'JAGADHRI',  29: 'JAGADHRI',
-        31: 'MORADABAD', 32: 'MORADABAD',
-        34: 'HATHRAS',   35: 'HATHRAS',
-        37: 'JALANDHAR', 38: 'JALANDHAR',
-        40: 'BME',       41: 'BME'
-      };
-      filterCity = colCityMap[editedCol] || '';
+      var cityStarts = [
+        [0, 'DELHI'], [4, 'MUMBAI'], [7, 'HYDERABAD'], [10, 'AHMEDABAD'], [13, 'PUNE'],
+        [16, 'CHENNAI'], [19, 'JODHPUR'], [22, 'KOLKATA'], [25, 'JAMNAGAR'], [28, 'JAGADHRI'],
+        [31, 'MORADABAD'], [34, 'HATHRAS'], [37, 'JALANDHAR'], [40, 'BME']
+      ];
+      for (var c = 0; c < cityStarts.length; c++) {
+        if (editedCol >= cityStarts[c][0] && editedCol <= cityStarts[c][0] + 2) {
+          filterCity = cityStarts[c][1];
+          break;
+        }
+      }
     }
 
     // Convert 2D array to CSV string

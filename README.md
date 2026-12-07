@@ -351,6 +351,13 @@ flutter test test/spot_change_keys_test.dart   # Dart side vs the same fixtures
 
 * iOS push notifications are not configured (4.4).
 * The hard-coded lockdown administrator (6.4).
+* **Only the FOR APP tab may feed the Non-Ferrous alerts.** The Non-Ferrous spreadsheet has other tabs (DELHI, COPY,
+  Other Rate, ALL INDIA MSG ...) where rates are typed; FOR APP is filled from them by formulas, and formula changes do
+  not fire the Apps Script trigger. The script therefore sends the FOR APP tab whichever tab was edited, and
+  `spot_price_monitor.php` ignores any Non-Ferrous post that does not have the FOR APP layout
+  (`looks_like_for_app_sheet()`, test: `php admin/tests/check_for_app_guard.php`). Without this, an edit on another tab
+  was read with the FOR APP columns and sent as a wrong "Delhi" alert. After pasting a new script version, edit a cell on a
+  non-FOR-APP tab and check `api/spot_monitor.log`: it should show a normal FOR APP run, never "Parsed 44/76 entries".
 * Change times are tracked for Non-Ferrous and Steel. Minor & Ferro rows show the date from their own sheet.
 * The very first run only knows when it first saw each price, so every row shows that time until it actually changes.
 * `Doc/` and some code comments still mention the old server address; the real address is whatever you set in

@@ -100,11 +100,13 @@ class LondonLMEController extends GetxController {
         final scraper = Get.put(FX678ScraperService());
         final sheetsService = Get.put(GoogleSheetsService());
         
-        late List<ScrapedMetal> scraped;
-        await Future.wait([
-          scraper.fetchLME().then((data) => scraped = data),
-          sheetsService.fetchFuturesData(),
-        ]);
+        // The prices come from the scraper. The sheet only adds the C3M column, so the prices are
+        // not held back waiting for it: it gets 4 s after the prices are in, then the page shows.
+        final sheetFuture = sheetsService.fetchFuturesData().catchError((e) {
+          debugPrint('LME futures sheet error: $e');
+        });
+        final List<ScrapedMetal> scraped = await scraper.fetchLME();
+        await sheetFuture.timeout(const Duration(seconds: 4), onTimeout: () {});
         if (scraped.isNotEmpty) {
           for (int i = 0; i < base.length; i++) {
             final match = scraped.firstWhereOrNull(

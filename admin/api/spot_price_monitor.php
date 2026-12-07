@@ -81,6 +81,12 @@ $log_func = function($msg) use ($is_cli, $LOG_FILE) {
 
 $log_func("Spot Price Monitor: Starting check...");
 
+// Serialise the read-diff-write of the cache. Several webhooks fire for one sheet edit; without this
+// they all read the same old cache and each sends the same notification.
+$LOCK_FILE = __DIR__ . '/spot_monitor.lock';
+$lock_fh = @fopen($LOCK_FILE, 'c');
+if ($lock_fh) { @flock($lock_fh, LOCK_EX); }
+
 // Load previous cache
 $cache = [];
 if (file_exists($CACHE_FILE)) {
@@ -99,6 +105,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['csv_data'], $_POST['s
     $log_func("Webhook triggered via direct POST push...");
     $sheet_type = $_POST['sheet_type'];
     $csv_data = trim($_POST['csv_data']);
+    // The Non-Ferrous cache must only ever be built from the FOR APP tab. Edits on the other tabs of that
+    // spreadsheet used to arrive here too and were parsed with the FOR APP column layout.
+    if ($sheet_type === 'non_ferrous' && !looks_like_for_app_sheet($csv_data)) {
+        $log_func("  Ignored: this data is not the FOR APP tab (an edit on another tab). Cache and notifications untouched.");
+        if (!$is_cli) {
+            echo json_encode(['success' => true, 'ignored' => 'not_for_app_sheet']);
+        }
+        exit;
+    }
     // filter_city: when set, only report changes for that city.
     // Prevents formula-cascaded changes in other cities from appearing in notifications
     // (e.g. editing Delhi shouldn't also notify Chennai if Chennai has Delhi-linked formulas).
@@ -212,6 +227,7 @@ $tmp_cache = $CACHE_FILE . '.tmp';
 file_put_contents($tmp_cache, json_encode($new_cache, JSON_PRETTY_PRINT));
 rename($tmp_cache, $CACHE_FILE);
 $log_func("Cache updated.");
+if (!empty($lock_fh)) { @flock($lock_fh, LOCK_UN); @fclose($lock_fh); $lock_fh = null; }
 
 // TEST MODE: inject fake changes to verify the new notification format
 if (!$is_cli && isset($_GET['test_notify'])) {
@@ -245,6 +261,19 @@ if (!$is_cli) {
 }
 
 // ─── Helper Functions ────────────────────────────────────────────
+
+/**
+ * True when the data has the layout of the FOR APP tab: the city names sit in row 1 at
+ * columns A, E, H, K ... and BME at column AO.
+ */
+function looks_like_for_app_sheet($csv_data) {
+    $lines = str_getcsv_multiline($csv_data);
+    if (count($lines) < 20) return false;
+    $row = $lines[0];
+    $cell = function($i) use ($row) { return strtoupper(trim(isset($row[$i]) ? $row[$i] : '')); };
+    return $cell(0) === 'DELHI' && $cell(4) === 'MUMBAI' && $cell(7) === 'HYDERABAD'
+        && $cell(10) === 'AHMEDABAD' && $cell(13) === 'PUNE' && strpos($cell(40), 'BME') === 0;
+}
 
 /**
  * Fetch CSV data from a Google Sheet
