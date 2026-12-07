@@ -709,7 +709,9 @@ class GoogleSheetsService extends GetxService {
     return null;
   }
 
-  double? _parseSinglePrice(String priceStr) {
+  double? _parseSinglePrice(String priceStr) => _parseSinglePriceStatic(priceStr);
+
+  static double? _parseSinglePriceStatic(String priceStr) {
     if (priceStr.isEmpty) return null;
 
     final cleaned = priceStr
@@ -1211,21 +1213,6 @@ class GoogleSheetsService extends GetxService {
     if (lower.contains('tin')) return 'Tin';
     if (lower.contains('steel') || lower.contains('stainless')) return 'Stainless Steel';
     if (_isMetalName(lower)) return name;
-    return null;
-  }
-
-  /// Maps a metal name from the Cash/3M settlement block (e.g. "Al. Alloy",
-  /// "Copper") to the short LME symbol used by lmeC3MData / the fixed metals
-  /// list. Returns null for names we don't track (e.g. "Nasaac", "Cobalt").
-  String? _c3mSymbolForMetalName(String name) {
-    final lower = name.toLowerCase().replaceAll('.', '').trim();
-    if (lower.contains('alloy')) return 'AA'; // "Al. Alloy" / "Aluminium Alloy"
-    if (lower == 'copper') return 'CU';
-    if (lower == 'aluminium' || lower == 'aluminum') return 'AL';
-    if (lower == 'zinc') return 'ZN';
-    if (lower == 'nickel') return 'NI';
-    if (lower == 'lead') return 'PB';
-    if (lower == 'tin') return 'SN';
     return null;
   }
 
@@ -1850,6 +1837,69 @@ class GoogleSheetsService extends GetxService {
     }
   }
 
+  /// Cash-3M per LME symbol (CU, AL, ZN, NI, PB, SN, AA) from the FUTURES tab.
+  ///
+  /// Primary: the spread table, whose "ASK SPREAD" column holds the figure. The column and the symbol
+  /// column are located by their headings / symbols, so a column that moves does not break it. A metal
+  /// that has a row in the table but an empty cell is left out (shown as "-") rather than filled with an
+  /// old settlement number. Fallback, only for a metal missing from the spread table: Cash mid minus 3M
+  /// mid from the settlement block (columns O-S).
+  @visibleForTesting
+  static Map<String, double> parseCashThreeMonth(List<List<String>> rows) {
+    const symbols = {'CU', 'AL', 'ZN', 'NI', 'PB', 'SN', 'AA'};
+    final result = <String, double>{};
+
+    // The "ASK SPREAD" heading appears twice (a title above the table and the column heading);
+    // the column heading is the right-most one.
+    var spreadCol = -1;
+    for (var i = 0; i < rows.length && i < 8; i++) {
+      for (var j = 24; j < rows[i].length; j++) {
+        if (rows[i][j].trim().toUpperCase() == 'ASK SPREAD' && j > spreadCol) spreadCol = j;
+      }
+    }
+    if (spreadCol < 0) spreadCol = 31; // AF
+
+    final inSpreadTable = <String>{};
+    for (final row in rows) {
+      for (var j = 22; j < spreadCol && j < row.length; j++) {
+        final symbol = row[j].trim().toUpperCase();
+        if (!symbols.contains(symbol)) continue;
+        inSpreadTable.add(symbol);
+        if (spreadCol < row.length) {
+          final value = _parseSinglePriceStatic(row[spreadCol]);
+          if (value != null) result[symbol] = value;
+        }
+        break;
+      }
+    }
+
+    // Fallback from the settlement block for metals that are not in the spread table.
+    for (final row in rows) {
+      if (row.length <= 18) continue;
+      final symbol = _c3mSymbolForNameStatic(row[14]);
+      if (symbol == null || inSpreadTable.contains(symbol) || result.containsKey(symbol)) continue;
+      final cashBid = _parseSinglePriceStatic(row[15]);
+      final cashAsk = _parseSinglePriceStatic(row[16]);
+      final threeMBid = _parseSinglePriceStatic(row[17]);
+      final threeMAsk = _parseSinglePriceStatic(row[18]);
+      if (cashBid == null || cashAsk == null || threeMBid == null || threeMAsk == null) continue;
+      result[symbol] = (cashBid + cashAsk) / 2 - (threeMBid + threeMAsk) / 2;
+    }
+    return result;
+  }
+
+  static String? _c3mSymbolForNameStatic(String name) {
+    final lower = name.toLowerCase().replaceAll('.', '').trim();
+    if (lower.contains('alloy')) return 'AA';
+    if (lower == 'copper') return 'CU';
+    if (lower == 'aluminium' || lower == 'aluminum') return 'AL';
+    if (lower == 'zinc') return 'ZN';
+    if (lower == 'nickel' || lower == 'nickle') return 'NI';
+    if (lower == 'lead') return 'PB';
+    if (lower == 'tin') return 'SN';
+    return null;
+  }
+
   /// A date typed into a sheet cell: 26-03-2026, 26/3/26, 26.03.2026 and, since the sheet
   /// switched to it, with a month name: 2-Dec-2026, 02 December 2026.
   static final RegExp _sheetDatePattern =
@@ -1889,30 +1939,14 @@ class GoogleSheetsService extends GetxService {
         warehouseDate.value = foundDate;
       }
       
-      // Cash/3M settlement block: Column O (14) = metal name, P/Q (15/16) = Cash
-      // bid/ask, R/S (17/18) = 3-Month bid/ask. This is a separate small block
-      // (~9 rows right after the "METAL / CASH / 3M" header) — NOT related to
-      // the warehouse SYMBOL column in col A, and NOT the same as the
-      // "ASK SPREAD" forex table further right (cols 20-31), which is where
-      // this used to read from by mistake (that table is USD/INR, EUR/INR,
-      // GBP/INR spreads, not LME metal prices - CASH-3M always showed "—").
-      for (final row in sheet.rows) {
-        if (row.length > 18) {
-          final metalName = row[14].trim();
-          final symbol = _c3mSymbolForMetalName(metalName);
-          if (symbol == null) continue;
-
-          final cashBid = _parseSinglePrice(row[15]);
-          final cashAsk = _parseSinglePrice(row[16]);
-          final threeMBid = _parseSinglePrice(row[17]);
-          final threeMAsk = _parseSinglePrice(row[18]);
-          if (cashBid == null || cashAsk == null || threeMBid == null || threeMAsk == null) continue;
-
-          final cashMid = (cashBid + cashAsk) / 2;
-          final threeMMid = (threeMBid + threeMAsk) / 2;
-          lmeC3MData[symbol] = cashMid - threeMMid;
-        }
-      }
+      // Cash-3M for the London tab. The client's sheet carries it in the "ASK SPREAD" column (AF) of the
+      // spread table (metal symbol in column AA, Bid / Ask / Last / Final, then ASK SPREAD). That is the figure
+      // he updates and expects to see. The Cash/3M settlement block (O-S) is only a fallback for a metal that
+      // is not in the spread table at all.
+      final c3m = parseCashThreeMonth(sheet.rows);
+      lmeC3MData
+        ..clear()
+        ..addAll(c3m);
     // Find header row starting with SYMBOL (usually row 3, index 2)
     int startRow = -1;
     for (int i = 0; i < sheet.rows.length; i++) {

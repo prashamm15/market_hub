@@ -358,6 +358,11 @@ flutter test test/spot_change_keys_test.dart   # Dart side vs the same fixtures
   (`looks_like_for_app_sheet()`, test: `php admin/tests/check_for_app_guard.php`). Without this, an edit on another tab
   was read with the FOR APP columns and sent as a wrong "Delhi" alert. After pasting a new script version, edit a cell on a
   non-FOR-APP tab and check `api/spot_monitor.log`: it should show a normal FOR APP run, never "Parsed 44/76 entries".
+* **London "CASH-3M" comes from the "ASK SPREAD" column (AF) of the FUTURES tab** (the spread table: metal symbol in
+  AA, then Bid / Ask / Last / Final / ASK SPREAD), the figure the client types. It is not calculated from the settlement block
+  (O-S). The app finds the column by its heading, a metal with an empty cell shows "-", and only a metal that is not in
+  that table at all falls back to the settlement block. Parser and test: `GoogleSheetsService.parseCashThreeMonth`,
+  `test/cash_three_month_test.dart`. Update `test/fixtures/lme_futures_tab.csv` if the sheet layout changes.
 * Change times are tracked for Non-Ferrous and Steel. Minor & Ferro rows show the date from their own sheet.
 * The very first run only knows when it first saw each price, so every row shows that time until it actually changes.
 * `Doc/` and some code comments still mention the old server address; the real address is whatever you set in
