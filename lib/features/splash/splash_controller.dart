@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import '../../app/routes/app_routes.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/services/notification_navigation.dart';
+import '../../core/services/admin_api_service.dart';
 
 class SplashController extends GetxController {
   @override
@@ -30,7 +31,11 @@ class SplashController extends GetxController {
       final user = LocalStorage.getUser();
 
       if (user != null) {
-        debugPrint('SplashController: User found in local storage (${user.email}), going to main');
+        debugPrint('SplashController: User found in local storage, going to main');
+        // Make sure the server knows this phone's current push token (it is otherwise sent only at login).
+        try {
+          AdminApiService.to.syncFcmToken();
+        } catch (_) {}
         Get.offAllNamed(AppRoutes.main);
       } else {
         debugPrint('SplashController: No user found, going to login');

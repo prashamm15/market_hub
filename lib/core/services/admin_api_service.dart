@@ -50,13 +50,15 @@ class AdminApiService extends GetxService {
   Future<void> _loadProfile() async {
     try {
       final response = await _dio.get(ApiConstants.adminProfile);
-      if (response.data['success'] == true) {
-        currentUser.value = response.data['user'];
+      // profile.php answers with Content-Type text/html, so Dio hands over a String, not a Map.
+      final body = response.data is String ? jsonDecode(response.data) : response.data;
+      if (body is Map && body['success'] == true) {
+        currentUser.value = Map<String, dynamic>.from(body['user'] as Map);
         isLoggedIn.value = true;
 
         // Save to local storage
         try {
-          final userModel = UserModel.fromJson(response.data['user']);
+          final userModel = UserModel.fromJson(Map<String, dynamic>.from(body['user'] as Map));
           await LocalStorage.saveUser(userModel);
         } catch (e) {
           debugPrint('Error saving user to local storage: $e');
@@ -356,6 +358,45 @@ class AdminApiService extends GetxService {
       return response.data;
     } on DioException catch (e) {
       return _handleError(e);
+    }
+  }
+
+  /// Tells the server this phone's current push token.
+  ///
+  /// The token is otherwise sent only at login, so after Firebase issued a new one (app data cleared,
+  /// restore, rotation) the server kept pushing to a dead token and the phone silently stopped getting
+  /// notifications. Called at app start and whenever Firebase changes the token. Skips the request when
+  /// the same token was already sent within the last 24 hours (so a dead server-side copy still heals).
+  Future<void> syncFcmToken({bool force = false}) async {
+    try {
+      if (!isLoggedIn.value) return;
+      String? token;
+      try {
+        token = FirebaseMessagingService.to.fcmToken;
+      } catch (_) {}
+      if (token == null || token.length < 100) return;
+
+      final last = LocalStorage.getCachedData('fcm_token_sync');
+      if (!force && last is Map && last['token'] == token) {
+        final at = DateTime.tryParse('${last['at']}');
+        if (at != null && DateTime.now().difference(at) < const Duration(hours: 24)) return;
+      }
+
+      final response = await _dio.post(
+        ApiConstants.adminUpdateFcmToken,
+        data: {'fcm_token': token},
+      );
+      final data = response.data is String ? jsonDecode(response.data) : response.data;
+      if (data is Map && data['success'] == true) {
+        await LocalStorage.cacheData('fcm_token_sync', {
+          'token': token,
+          'at': DateTime.now().toIso8601String(),
+        });
+        debugPrint('FCM token synced with the server');
+      }
+    } catch (e) {
+      // Never let this disturb the app; the next start or token change tries again.
+      debugPrint('FCM token sync failed: $e');
     }
   }
 

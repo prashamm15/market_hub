@@ -15,6 +15,7 @@ class ApiConstants {
   static const String adminLogin = 'login.php';
   static const String adminCheckStatus = 'check-status.php';
   static const String adminProfile = 'profile.php';
+  static const String adminUpdateFcmToken = 'update-fcm-token.php';
   static const String adminPlans = 'plans.php';
   static const String adminHomeUpdates = 'get_home_updates.php';
   static const String adminNews = 'news.php';

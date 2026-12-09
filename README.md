@@ -126,6 +126,7 @@ the `settings` table (Admin panel → Settings).
 | `admin/api/spot_change_tracker.php`, `spot_changed_at.php` | Remember **when each price last changed** and serve it to the app. The tracker downloads the same public CSV the app reads and builds its keys with a PHP port of the app's own parsers (the webhook's CSV is shaped differently and cannot be matched). Refreshed on every sheet edit and at most every 20 s when the app asks. Output: `spot_price_times.json`. |
 | `admin/api/market_proxy.php` | Fallback: fetches fx678.com pages on the server for phones that cannot reach them. Allow-listed exchanges only, cached for a few seconds. |
 | `admin/api/fcm_status.php` | Diagnostic page: `…/fcm_status.php?key=<cron secret>`. `&fix=1&test=1` clears the cached token and sends a test push. Linked from Admin panel → Settings. |
+| `admin/api/update-fcm-token.php` | The app tells the server its **current push token** (at start, when Firebase changes it, and once a day). Without it a phone whose token changed silently stopped receiving notifications until the next login. Changes only `users.fcm_token`, never the session. |
 | `admin/includes/cron_secret.php` | Reads the cron secret from `secrets.php` or the environment. |
 | `admin/includes/functions.php` | `redirect()` also ends the request early so saving news is instant (see 6.3). |
 
@@ -363,6 +364,13 @@ flutter test test/spot_change_keys_test.dart   # Dart side vs the same fixtures
   (O-S). The app finds the column by its heading, a metal with an empty cell shows "-", and only a metal that is not in
   that table at all falls back to the settlement block. Parser and test: `GoogleSheetsService.parseCashThreeMonth`,
   `test/cash_three_month_test.dart`. Update `test/fixtures/lme_futures_tab.csv` if the sheet layout changes.
+* **Session token format.** `Authorization: Bearer base64("<user id>:<device token>")`. The device token is the phone's FCM
+  token, which contains a colon, so `verify_auth()` splits at the FIRST colon only (`explode(':', $decoded, 2)`). A plain
+  `explode()` refuses every such login with 401. One account = one active phone: a new login replaces `device_token` and
+  `fcm_token`, so only the last phone logged in receives notifications (by design).
+* **Google Play photo/video policy.** The `open_filex` plugin adds `READ_MEDIA_IMAGES/VIDEO/AUDIO`; `AndroidManifest.xml`
+  removes them (`tools:node="remove"`). The app does not need them: PDFs live in the app's private folder and
+  `image_picker` uses the system photo picker. Check the final APK with `aapt dump permissions` before uploading.
 * Change times are tracked for Non-Ferrous and Steel. Minor & Ferro rows show the date from their own sheet.
 * The very first run only knows when it first saw each price, so every row shows that time until it actually changes.
 * `Doc/` and some code comments still mention the old server address; the real address is whatever you set in

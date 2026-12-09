@@ -4,6 +4,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:get/get.dart';
 import '../storage/local_storage.dart';
 import 'notification_navigation.dart';
+import 'admin_api_service.dart';
 
 /// Background message handler (must be top-level function)
 @pragma('vm:entry-point')
@@ -87,8 +88,11 @@ class FirebaseMessagingService extends GetxService {
         // Listen for token refresh
         FirebaseMessaging.instance.onTokenRefresh.listen((token) {
           _fcmToken.value = token;
-          debugPrint('FCM Token Refreshed: $token');
-          // Token will be sent to server during login/profile update
+          debugPrint('FCM Token Refreshed');
+          // Login sends the token; a later change has to be sent too, or this phone stops getting pushes.
+          try {
+            AdminApiService.to.syncFcmToken(force: true);
+          } catch (_) {}
         });
 
         // Configure foreground notification handling

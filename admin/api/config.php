@@ -123,7 +123,10 @@ function verify_auth() {
     
     // Verify token (user_id:device_token)
     $decoded = base64_decode($token);
-    $parts = explode(':', $decoded);
+    // Split at the FIRST colon only: the session token is "<user id>:<device token>" and the app's device
+    // token is its FCM push token, which itself contains a colon. A plain explode() produced three parts, so
+    // every authenticated request from such a device was refused with 401.
+    $parts = explode(':', $decoded, 2);
     if (count($parts) !== 2) {
         error_log("Auth Error: Malformed token parts (count=" . count($parts) . ")");
         api_error('Invalid token', 401);
